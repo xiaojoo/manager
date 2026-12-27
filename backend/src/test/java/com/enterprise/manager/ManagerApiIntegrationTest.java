@@ -1,0 +1,378 @@
+package com.enterprise.manager;
+
+import com.enterprise.manager.modules.identity.entity.Department;
+import com.enterprise.manager.modules.identity.entity.Employee;
+import com.enterprise.manager.modules.identity.repository.DepartmentRepository;
+import com.enterprise.manager.modules.identity.repository.EmployeeRepository;
+import com.enterprise.manager.security.PlatformRole;
+import com.jayway.jsonpath.JsonPath;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.MethodOrderer;
+import org.junit.jupiter.api.Order;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.TestInstance;
+import org.junit.jupiter.api.TestMethodOrder;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.http.MediaType;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+
+import java.nio.charset.StandardCharsets;
+import java.util.List;
+import java.util.Set;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+/**
+ * 平台核心链路集成测试（独立 H2 内存库 + 真实 Spring Security 过滤器链 + 真实服务与事务）：
+ * 认证 → 项目与成员规则 → 需求完整工作流 → 评估 / 验收 / 反馈 → 通知 / Outbox / 审计 / 报表。
+ */
+@SpringBootTest
+@AutoConfigureMockMvc
+@ActiveProfiles("test")
+@TestInstance(TestInstance.Lifecycle.PER_CLASS)
+@TestMethodOrder(MethodOrderer.OrderAnnotation.class)
+class ManagerApiIntegrationTest {
+
+    private static final String ADMIN = "ITADMIN";
+    private static final String PM = "ITPM";
+    private static final String DEV = "ITDEV";
+    private static final String QA = "ITQA";
+    private static final String REQ = "ITREQ";
+    private static final String OUTSIDER = "ITOUT";
+
+    @Autowired
+    private MockMvc mockMvc;
+
+    @Autowired
+    private DepartmentRepository departmentRepository;
+
+    @Autowired
+    private EmployeeRepository employeeRepository;
+
+    private Long adminId;
+    private Long pmId;
+    private Long devId;
+    private Long qaId;
+    private Long reqId;
+    private Long outsiderId;
+
+    private Long projectId;
+    private Long requirementId;
+
+    @BeforeAll
+    void bootstrapDirectory() {
+        Department department = departmentRepository.save(new Department("ITDEPT", "集成测试部门", null));
+        adminId = createEmployee(ADMIN, "测试管理员", department.getId(), Set.of(PlatformRole.PLATFORM_ADMIN, PlatformRole.ORG_ADMIN));
+        pmId = createEmployee(PM, "项目经理", department.getId(), Set.of());
+        devId = createEmployee(DEV, "开发工程师", department.getId(), Set.of());
+        qaId = createEmployee(QA, "验收测试", department.getId(), Set.of());
+        reqId = createEmployee(REQ, "需求提出人", department.getId(), Set.of());
+        outsiderId = createEmployee(OUTSIDER, "外部员工", department.getId(), Set.of());
+    }
+
+    private Long createEmployee(String no, String name, Long departmentId, Set<PlatformRole> roles) {
+        Employee employee = new Employee(no, name, no.toLowerCase() + "@example.com", "测试岗位", departmentId);
+        employee.setPlatformRoles(roles);
+        return employeeRepository.save(employee).getId();
+    }
+
+    // ------------------------------------------------------------------ 认证
+
+    @Test
+    @Order(1)
+    void authenticationUsesDevHeaderAndRejectsAnonymous() throws Exception {
+        perform(get("/api/auth/me"), null).andExpect(status().isUnauthorized());
+        perform(get("/api/auth/me"), "NOT_EXISTS").andExpect(status().isUnauthorized());
+
+        perform(get("/api/auth/me"), ADMIN)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.employeeNo").value(ADMIN))
+                .andExpect(jsonPath("$.data.platformRoles[?(@ == 'PLATFORM_ADMIN')]").exists())
+                .andExpect(jsonPath("$.data.authMode").value("dev"));
+
+        perform(get("/api/auth/dev-users"), null)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data[?(@.employeeNo == '" + ADMIN + "')]").exists());
+    }
+
+    // ------------------------------------------------------------------ 项目与成员
+
+    @Test
+    @Order(2)
+    void projectCreationAndMemberRules() throws Exception {
+        // 普通员工不能创建项目（仅组织管理员）
+        perform(post("/api/projects").contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"code":"ITPORTAL","name":"集成测试项目","description":"desc","initialAdminId":%d}
+                        """.formatted(pmId)), PM)
+                .andExpect(status().isForbidden());
+
+        String created = ok(perform(post("/api/projects").contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"code":"ITPORTAL","name":"集成测试项目","description":"集成测试用项目","initialAdminId":%d}
+                        """.formatted(pmId)), ADMIN)
+                .andExpect(jsonPath("$.data.code").value("ITPORTAL")));
+        projectId = longValue(created, "$.data.id");
+        // 初始项目管理员由组织管理员授权；创建者本人不是项目成员，myRole 为空
+        perform(get("/api/projects/{id}", projectId), PM)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.myRole").value("PROJECT_ADMIN"))
+                .andExpect(jsonPath("$.data.canManageMembers").value(true))
+                .andExpect(jsonPath("$.data.canEditProject").value(true));
+
+        // 项目经理添加成员
+        addMember(REQ, "EXECUTOR");
+        addMember(DEV, "EXECUTOR");
+        addMember(QA, "ACCEPTOR");
+
+        // 重复添加 → 409；非管理角色添加成员 → 403
+        perform(post("/api/projects/{id}/members", projectId).contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"employeeId":%d,"role":"EXECUTOR"}
+                        """.formatted(devId)), PM)
+                .andExpect(status().isConflict());
+        perform(post("/api/projects/{id}/members", projectId).contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"employeeId":%d,"role":"EXECUTOR"}
+                        """.formatted(outsiderId)), REQ)
+                .andExpect(status().isForbidden());
+
+        // 项目须始终保留至少一名项目管理员：唯一管理员不能把自己移除
+        perform(deleteMember(projectId, pmId), PM).andExpect(status().isConflict());
+
+        // 非成员无权查看项目详情
+        perform(get("/api/projects/{id}", projectId), OUTSIDER).andExpect(status().isForbidden());
+        // 非成员看不到任何项目
+        String outsiderProjects = ok(perform(get("/api/projects"), OUTSIDER));
+        assertThat(JsonPath.<List<?>>read(outsiderProjects, "$.data")).isEmpty();
+    }
+
+    private void addMember(String employeeNo, String role) throws Exception {
+        Long employeeId = switch (employeeNo) {
+            case REQ -> reqId;
+            case DEV -> devId;
+            case QA -> qaId;
+            default -> throw new IllegalArgumentException(employeeNo);
+        };
+        perform(post("/api/projects/{id}/members", projectId).contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"employeeId":%d,"role":"%s"}
+                        """.formatted(employeeId, role)), PM)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.role").value(role));
+    }
+
+    // ------------------------------------------------------------------ 需求工作流 + 评估验收
+
+    @Test
+    @Order(3)
+    void requirementWorkflowWithEvaluationAcceptanceAndFeedback() throws Exception {
+        // 1. 提出人创建需求草稿
+        String created = ok(perform(post("/api/requirements").contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"projectId":%d,"title":"集成测试需求：统一登录","description":"端到端验证需求工作流",
+                         "requirementType":"FEATURE","priority":"HIGH","businessOwnerId":%d,
+                         "dueDate":"2027-01-15","acceptanceCriteria":"登录可用"}
+                        """.formatted(projectId, reqId)), REQ)
+                .andExpect(jsonPath("$.data.status").value("DRAFT"))
+                .andExpect(jsonPath("$.data.viewerActions[?(@ == 'SUBMIT')]").exists()));
+        requirementId = longValue(created, "$.data.id");
+
+        // 2. 非参与方（同项目执行人但不是提出人）不能提交 → 403
+        perform(post("/api/requirements/{id}/submit", requirementId), DEV).andExpect(status().isForbidden());
+        // 3. 提出人提交 → SUBMITTED
+        ok(perform(post("/api/requirements/{id}/submit", requirementId), REQ)
+                .andExpect(jsonPath("$.data.status").value("SUBMITTED")));
+        // 4. 非 lead 不能分诊；项目经理分诊 → TRIAGE → 接受到池 → OPEN
+        perform(post("/api/requirements/{id}/triage", requirementId), DEV).andExpect(status().isForbidden());
+        ok(perform(post("/api/requirements/{id}/triage", requirementId), PM)
+                .andExpect(jsonPath("$.data.status").value("TRIAGE")));
+        ok(perform(post("/api/requirements/{id}/accept-pool", requirementId), PM)
+                .andExpect(jsonPath("$.data.status").value("OPEN")));
+
+        // 5. 非执行人角色不能领取；执行人原子领取成功；再次领取 → 409
+        perform(post("/api/requirements/{id}/claim", requirementId), QA).andExpect(status().isForbidden());
+        ok(perform(post("/api/requirements/{id}/claim", requirementId), DEV)
+                .andExpect(jsonPath("$.data.status").value("IN_PROGRESS"))
+                .andExpect(jsonPath("$.data.assigneeId").value(devId)));
+        perform(post("/api/requirements/{id}/claim", requirementId), REQ).andExpect(status().isConflict());
+
+        // 6. 实施前评估已不可维护（需求已进入进行中）→ 409
+        perform(put("/api/requirements/{id}/evaluation", requirementId).contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"businessValue":4,"urgency":3,"effortDays":2.5}
+                        """), REQ).andExpect(status().isConflict());
+
+        // 7. 验收清单：执行人维护加权清单，完成度按权重自动计算
+        ok(perform(put("/api/requirements/{id}/checklist", requirementId).contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"items":[{"title":"登录页可用","weight":40,"done":true,"sortOrder":0},
+                                  {"title":"单点登录验证","weight":60,"done":false,"sortOrder":1}]}
+                        """), DEV)
+                .andExpect(jsonPath("$.data.completionPercent").value(40.0))
+                .andExpect(jsonPath("$.data.totalWeight").value(100))
+                .andExpect(jsonPath("$.data.doneWeight").value(40)));
+
+        // 8. 登记工时并提交验收
+        ok(perform(post("/api/requirements/{id}/progress", requirementId).contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"hours":2.5,"note":"完成登录页开发"}
+                        """), DEV)
+                .andExpect(jsonPath("$.data.spentHours").value(2.5)));
+        ok(perform(post("/api/requirements/{id}/submit-acceptance", requirementId), DEV)
+                .andExpect(jsonPath("$.data.status").value("IN_REVIEW")));
+
+        // 9. 待验收后清单冻结 → 409
+        perform(put("/api/requirements/{id}/checklist", requirementId).contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"items":[{"title":"登录页可用","weight":100,"done":true,"sortOrder":0}]}
+                        """), DEV).andExpect(status().isConflict());
+
+        // 10. 退回返工必须填写意见 → 400；验收人退回返工 → REWORK
+        perform(post("/api/requirements/{id}/acceptance", requirementId).contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"conclusion":"REWORK","qualityScore":3}
+                        """), QA).andExpect(status().isBadRequest());
+        ok(perform(post("/api/requirements/{id}/acceptance", requirementId).contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"conclusion":"REWORK","qualityScore":3,"comment":"单点登录尚未验证，请补齐"}
+                        """), QA)
+                .andExpect(jsonPath("$.data.acceptanceRecords[0].conclusion").value("REWORK"))
+                .andExpect(jsonPath("$.data.acceptanceRecords[0].reviewRound").value(1)));
+        // 返工后可继续维护清单并再次提交验收
+        ok(perform(put("/api/requirements/{id}/checklist", requirementId).contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"items":[{"title":"登录页可用","weight":40,"done":true,"sortOrder":0},
+                                  {"title":"单点登录验证","weight":60,"done":true,"sortOrder":1}]}
+                        """), DEV)
+                .andExpect(jsonPath("$.data.completionPercent").value(100.0)));
+        ok(perform(post("/api/requirements/{id}/submit-acceptance", requirementId), DEV)
+                .andExpect(jsonPath("$.data.status").value("IN_REVIEW")));
+        // 非验收角色不能提交验收结论 → 403
+        perform(post("/api/requirements/{id}/acceptance", requirementId).contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"conclusion":"PASS","qualityScore":4}
+                        """), DEV).andExpect(status().isForbidden());
+        ok(perform(post("/api/requirements/{id}/acceptance", requirementId).contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"conclusion":"PASS","qualityScore":4,"comment":"复验通过"}
+                        """), QA)
+                .andExpect(jsonPath("$.data.acceptanceRecords.length()").value(2))
+                .andExpect(jsonPath("$.data.acceptanceRecords[0].reviewRound").value(2)));
+
+        // 11. 需求已变为 DONE；仅提出人可反馈，且每个需求仅一次
+        ok(perform(get("/api/requirements/{id}", requirementId), REQ)
+                .andExpect(jsonPath("$.data.status").value("DONE"))
+                .andExpect(jsonPath("$.data.completedAt").isNotEmpty()));
+        perform(post("/api/requirements/{id}/feedback", requirementId).contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"satisfactionScore":5,"timelinessScore":4,"comment":"很满意"}
+                        """), DEV).andExpect(status().isForbidden());
+        ok(perform(post("/api/requirements/{id}/feedback", requirementId).contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"satisfactionScore":5,"timelinessScore":4,"comment":"很满意"}
+                        """), REQ)
+                .andExpect(jsonPath("$.data.feedback.satisfactionScore").value(5)));
+        perform(post("/api/requirements/{id}/feedback", requirementId).contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"satisfactionScore":4,"timelinessScore":4}
+                        """), REQ).andExpect(status().isConflict());
+    }
+
+    // ------------------------------------------------------------------ 通知 / Outbox / 审计 / 报表
+
+    @Test
+    @Order(4)
+    void notificationsOutboxAuditAndReport() throws Exception {
+        // 站内通知：提出人应收到流转通知，可标记已读
+        String unreadBefore = ok(perform(get("/api/notifications/unread-count"), REQ));
+        long before = ((Number) JsonPath.read(unreadBefore, "$.data.count")).longValue();
+        assertThat(before).isPositive();
+
+        String listJson = ok(perform(get("/api/notifications").param("size", "5"), REQ)
+                .andExpect(jsonPath("$.data.total").isNumber()));
+        Long notificationId = longValue(listJson, "$.data.items[0].id");
+        ok(perform(post("/api/notifications/{id}/read", notificationId), REQ));
+        long afterOne = ((Number) JsonPath.read(ok(perform(get("/api/notifications/unread-count"), REQ)), "$.data.count")).longValue();
+        assertThat(afterOne).isEqualTo(before - 1);
+        ok(perform(post("/api/notifications/read-all"), REQ));
+        long afterAll = ((Number) JsonPath.read(ok(perform(get("/api/notifications/unread-count"), REQ)), "$.data.count")).longValue();
+        assertThat(afterAll).isZero();
+
+        // Outbox：成员变更产生 discourse.group.sync 待投递事件（测试环境关闭了调度器）
+        perform(get("/api/admin/outbox"), PM).andExpect(status().isForbidden());
+        String outbox = ok(perform(get("/api/admin/outbox").param("size", "50"), ADMIN));
+        List<String> payloads = JsonPath.read(outbox, "$.data.items[*].payload");
+        assertThat(payloads).anyMatch(p -> p.contains("ITPORTAL"));
+        List<String> statuses = JsonPath.read(outbox, "$.data.items[*].status");
+        assertThat(statuses).contains("PENDING");
+        long outboxId = longValue(outbox, "$.data.items[0].id");
+        // 待投递状态无需重试 → 409
+        perform(post("/api/admin/outbox/{id}/retry", outboxId), ADMIN).andExpect(status().isConflict());
+
+        // 审计：仅治理管理员可查询；覆盖需求状态、验收、反馈
+        perform(get("/api/audit-logs"), REQ).andExpect(status().isForbidden());
+        String audit = ok(perform(get("/api/audit-logs").param("size", "100"), ADMIN));
+        List<String> actions = JsonPath.read(audit, "$.data.items[*].action");
+        assertThat(actions).contains("REQUIREMENT_CREATED", "REQUIREMENT_STATUS_CHANGED",
+                "ACCEPTANCE_RECORDED", "REQUIREMENT_ACCEPTED", "REQUIREMENT_REWORK_REQUESTED", "FEEDBACK_SUBMITTED");
+
+        // 报表：当前用户可见项目的统计
+        String overview = ok(perform(get("/api/reports/overview").param("days", "7"), REQ));
+        assertThat(((Number) JsonPath.read(overview, "$.data.total")).longValue()).isGreaterThanOrEqualTo(1);
+        List<String> projectCodes = JsonPath.read(overview, "$.data.projects[*].code");
+        assertThat(projectCodes).contains("ITPORTAL");
+        Integer done = JsonPath.read(overview, "$.data.byStatus.DONE");
+        assertThat(done).isNotNull().isGreaterThanOrEqualTo(1);
+    }
+
+    // ------------------------------------------------------------------ 统一错误结构
+
+    @Test
+    @Order(5)
+    void validationAndNotFoundReturnUnifiedErrors() throws Exception {
+        perform(post("/api/requirements").contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"projectId":%d,"requirementType":"FEATURE","priority":"HIGH"}
+                        """.formatted(projectId)), REQ)
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
+                .andExpect(jsonPath("$.details.fields.title").exists());
+
+        perform(get("/api/requirements/{id}", 99999999L), ADMIN)
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("NOT_FOUND"));
+    }
+
+    // ------------------------------------------------------------------ 辅助
+
+    private ResultActions perform(MockHttpServletRequestBuilder builder, String employeeNo) throws Exception {
+        if (employeeNo != null) {
+            builder.header("X-Dev-User", employeeNo);
+        }
+        return mockMvc.perform(builder);
+    }
+
+    private String ok(ResultActions actions) throws Exception {
+        return actions.andExpect(status().isOk()).andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+    }
+
+    private static long longValue(String json, String path) {
+        return ((Number) JsonPath.read(json, path)).longValue();
+    }
+
+    private static MockHttpServletRequestBuilder deleteMember(Long projectId, Long employeeId) {
+        return org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                .delete("/api/projects/{projectId}/members/{employeeId}", projectId, employeeId);
+    }
+}

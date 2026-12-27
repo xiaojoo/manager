@@ -1,0 +1,25 @@
+# 构建产物
+backend/target/
+frontend/dist/
+frontend/node_modules/
+frontend/e2e/screenshots/
+
+# 日志与临时文件
+*.log
+logs/
+
+# 本地环境与密钥
+.env
+.env.*
+!.env.example
+*.local
+
+# IDE
+.idea/
+*.iml
+.vscode/
+*.swp
+
+# 操作系统
+.DS_Store
+Thumbs.db

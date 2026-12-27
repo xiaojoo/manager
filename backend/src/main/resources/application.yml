@@ -1,0 +1,54 @@
+spring:
+  application:
+    name: manager-platform
+  profiles:
+    default: dev
+  jpa:
+    open-in-view: false
+    properties:
+      hibernate:
+        jdbc:
+          time_zone: UTC
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+  web:
+    resources:
+      add-mappings: false
+
+server:
+  port: 8080
+  shutdown: graceful
+  error:
+    include-message: never
+    include-stacktrace: never
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      show-details: never
+
+app:
+  security:
+    # dev：本地开发使用 X-Dev-User 请求头模拟登录（无 Keycloak 也可运行）；
+    # oidc：使用 Keycloak 签发的 JWT（生产环境）
+    mode: dev
+    allowed-origins: http://localhost:5173,http://127.0.0.1:5173
+  demo-data:
+    enabled: false
+  outbox:
+    enabled: true
+    poll-interval-ms: 5000
+    max-attempts: 3
+    batch-size: 20
+  integrations:
+    discourse:
+      enabled: false
+      base-url: http://localhost:3000
+      api-username: system
+      api-key: ""
+      group-prefix: "project-"

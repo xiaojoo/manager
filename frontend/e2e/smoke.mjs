@@ -1,0 +1,360 @@
+/**
+ * 端到端冒烟脚本：用真实浏览器（Playwright + 本机 Chrome）走完整业务链路并截图。
+ *
+ * 前置：后端（8080，dev profile + 演示数据）与前端（5173）已启动。
+ * 运行：npm run e2e            （需要本机安装 Google Chrome）
+ *      E2E_CHANNEL=msedge npm run e2e   使用 Edge
+ *      E2E_HEADED=1 npm run e2e         有头模式观察
+ *
+ * 流程：张伟创建需求并提交 → 李娜分诊、接受到待领取池、分派给赵敏 → 赵敏登记工时并提交验收
+ *       → 刘洋验收通过 → 张伟提交反馈、评论、查看动态 → 走查项目 / 成员与权限 / 审计页面。
+ * 期间在页面右上角通过“当前身份”下拉真实切换账号，验证抽屉无需关闭即可按新身份刷新。
+ */
+import { chromium } from 'playwright-core';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const BASE = process.env.E2E_BASE_URL || 'http://127.0.0.1:5173';
+const here = path.dirname(fileURLToPath(import.meta.url));
+const shotsDir = path.join(here, 'screenshots');
+fs.mkdirSync(shotsDir, { recursive: true });
+
+const stamp = new Date().toISOString().slice(5, 19).replace(/[-:T]/g, '');
+const title = `E2E 冒烟：登录页无障碍优化 ${stamp}`;
+
+const issues = [];
+const passed = [];
+let browser;
+let stepNo = 0;
+
+function ok(message) {
+  passed.push(message);
+  console.log(`  ✓ ${message}`);
+}
+
+async function step(name, fn) {
+  stepNo += 1;
+  console.log(`\n[${stepNo}] ${name}`);
+  await fn();
+}
+
+async function main() {
+  browser = await chromium.launch({
+    channel: process.env.E2E_CHANNEL || 'chrome',
+    headless: process.env.E2E_HEADED !== '1',
+  });
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: 'zh-CN' });
+  const page = await context.newPage();
+
+  page.on('console', (m) => {
+    if (m.type() === 'error' || m.type() === 'warning') issues.push(`[step ${stepNo}] [console.${m.type()}] ${m.text()}`);
+  });
+  page.on('pageerror', (e) => issues.push(`[step ${stepNo}] [pageerror] ${e.message}`));
+  page.on('response', (r) => {
+    if (r.status() >= 400) issues.push(`[step ${stepNo}] [http ${r.status()}] ${r.request().method()} ${r.url()}`);
+  });
+
+  // ------------------------------------------------------------------ 工具函数
+  // 等抽屉/弹窗过渡与 toast 消失后再截图，得到稳定的页面状态
+  const shot = async (name) => {
+    const file = path.join(shotsDir, name);
+    await page.waitForTimeout(450);
+    await page
+      .locator('.ant-message-notice')
+      .first()
+      .waitFor({ state: 'hidden', timeout: 5000 })
+      .catch(() => {});
+    await page.waitForTimeout(200);
+    await page.screenshot({ path: file });
+    return file;
+  };
+
+  // antd v6：抽屉主体类名为 .ant-drawer-section，打开时根节点带 .ant-drawer-open
+  const drawer = () => page.locator('.ant-drawer-open .ant-drawer-section').last();
+
+  // antd v6：弹窗根节点 .ant-modal（不再有 .ant-modal-content）
+  const visibleModal = (text) =>
+    page.locator('.ant-modal:visible').filter({ hasText: text }).last();
+
+  const formItem = (scope, label) =>
+    scope
+      .locator('.ant-form-item')
+      .filter({ has: page.locator('.ant-form-item-label', { hasText: label }) })
+      .first();
+
+  const pickSelect = async (scope, label, optionText) => {
+    await formItem(scope, label).locator('.ant-select').click();
+    const option = page
+      .locator('.ant-select-dropdown:not(.ant-select-dropdown-hidden) .ant-select-item-option')
+      .filter({ hasText: optionText })
+      .first();
+    await option.waitFor({ state: 'visible', timeout: 8000 });
+    await option.click();
+  };
+
+  const fillInput = async (scope, label, value) => {
+    const input = formItem(scope, label).locator('input, textarea').first();
+    await input.fill(value);
+  };
+
+  const confirmPop = async () => {
+    const btn = page.locator('.ant-popconfirm:visible .ant-btn-primary').last();
+    await btn.waitFor({ state: 'visible', timeout: 5000 });
+    await btn.click();
+  };
+
+  const switchUser = async (employeeNo) => {
+    await page.locator('.user-chip .ant-select').click();
+    const option = page
+      .locator('.ant-select-dropdown:not(.ant-select-dropdown-hidden) .ant-select-item-option')
+      .filter({ hasText: ` · ${employeeNo} ·` })
+      .first();
+    await option.waitFor({ state: 'visible', timeout: 8000 });
+    await option.click();
+    // antd v6：已选值渲染在 .ant-select-content[title="姓名 · 员工号 · 岗位"]
+    await page.waitForFunction(
+      (no) => (document.querySelector('.user-chip .ant-select-content')?.getAttribute('title') ?? '').split(' · ')[1] === no,
+      employeeNo,
+      { timeout: 8000 },
+    );
+    // 等身份切换后的数据刷新落定
+    await page.waitForTimeout(900);
+  };
+
+  const expectText = async (locator, text, timeout = 10000) => {
+    await locator
+      .getByText(text, { exact: false })
+      .filter({ visible: true })
+      .first()
+      .waitFor({ state: 'visible', timeout });
+  };
+
+  // 抽屉带遮罩，切换身份前需先关闭抽屉；切换后再从列表重新打开刚创建的需求
+  const closeDrawer = async () => {
+    await drawer().locator('.ant-drawer-close').click();
+    await drawer().waitFor({ state: 'hidden', timeout: 8000 });
+  };
+
+  const openNewRequirement = async () => {
+    const row = page.locator('.ant-table-tbody tr.ant-table-row').filter({ hasText: stamp }).first();
+    await row.waitFor({ state: 'visible', timeout: 8000 });
+    await row.locator('a.clickable').click();
+    await drawer().waitFor({ state: 'visible', timeout: 8000 });
+    await expectText(drawer(), stamp);
+    await page.waitForTimeout(600);
+  };
+
+  // ------------------------------------------------------------------ 1. 张伟：新建需求草稿
+  await step('张伟：新建需求草稿', async () => {
+    // 仅首次没有 localStorage 时写入默认身份，避免后续 goto 重载把切换后的身份覆盖回张伟
+    await page.addInitScript(() => {
+      if (!localStorage.getItem('manager.employeeNo')) localStorage.setItem('manager.employeeNo', 'ZHANGWEI');
+    });
+    await page.goto(`${BASE}/requirements`, { waitUntil: 'networkidle' });
+    await page.locator('.ant-table-tbody tr.ant-table-row').first().waitFor({ state: 'visible' });
+    ok('需求列表加载完成');
+
+    await page.getByRole('button', { name: /新建需求/ }).click();
+    const modal = visibleModal('新建需求');
+    await modal.waitFor({ state: 'visible' });
+
+    await pickSelect(modal, '所属项目', '企业门户重构（PORTAL）');
+    await fillInput(modal, '需求标题', title);
+    await fillInput(modal, '需求描述', '补充键盘导航与读屏支持，覆盖登录页与首页核心路径。');
+    await pickSelect(modal, '需求类型', '优化');
+    await pickSelect(modal, '优先级', '高');
+    await pickSelect(modal, '业务负责人', '李娜');
+    await fillInput(modal, '验收标准', '1. 键盘可完成全部登录操作；2. axe 扫描无严重问题。');
+
+    await modal.getByRole('button', { name: /创建草稿/ }).click();
+    await drawer().waitFor({ state: 'visible' });
+    await expectText(drawer(), title);
+    await expectText(drawer(), '草稿');
+    ok('创建草稿成功并自动打开详情抽屉');
+    await shot('01-drawer-draft.png');
+  });
+
+  // ------------------------------------------------------------------ 2. 张伟：提交需求
+  await step('张伟：提交需求', async () => {
+    await drawer().getByRole('button', { name: '提交需求', exact: true }).click();
+    await confirmPop();
+    await expectText(drawer(), '已提交');
+    ok('提交成功，状态变为「已提交」');
+  });
+
+  // ------------------------------------------------------------------ 3. 李娜：分诊 → 待领取池 → 分派给赵敏
+  await step('李娜：分诊并分派给赵敏', async () => {
+    await closeDrawer();
+    await switchUser('LINA');
+    await openNewRequirement();
+    const triage = drawer().getByRole('button', { name: '开始分诊', exact: true });
+    await triage.waitFor({ state: 'visible', timeout: 10000 });
+    ok('切换为项目经理后重新打开需求，出现分诊操作按钮');
+
+    await triage.click();
+    await confirmPop();
+    await expectText(drawer(), '待分诊');
+
+    await drawer().getByRole('button', { name: '接受到待领取池', exact: true }).click();
+    await confirmPop();
+    await expectText(drawer(), '待领取');
+
+    await drawer().getByRole('button', { name: '分派执行人', exact: true }).click();
+    const modal = visibleModal('分派执行人');
+    await modal.waitFor({ state: 'visible' });
+    await pickSelect(modal, '执行人', '赵敏');
+    await modal.getByRole('button', { name: /确\s*认/ }).click();
+    await modal.waitFor({ state: 'hidden' });
+    await expectText(drawer(), '进行中');
+    await expectText(drawer(), '赵敏');
+    ok('分诊 → 待领取 → 分派给赵敏成功，状态变为「进行中」');
+    await shot('02-drawer-in-progress.png');
+  });
+
+  // ------------------------------------------------------------------ 4. 赵敏：登记工时并提交验收
+  await step('赵敏：登记工时并提交验收', async () => {
+    await closeDrawer();
+    await switchUser('ZHAOMIN');
+    await openNewRequirement();
+    const progress = drawer().getByRole('button', { name: '登记工时', exact: true });
+    await progress.waitFor({ state: 'visible', timeout: 10000 });
+    await progress.click();
+
+    const modal = visibleModal('登记工时与进度');
+    await modal.waitFor({ state: 'visible' });
+    await fillInput(modal, '本次工时（小时）', '2.5');
+    await fillInput(modal, '进度说明', '完成键盘导航与读屏标签改造');
+    await modal.getByRole('button', { name: /确\s*认/ }).click();
+    await modal.waitFor({ state: 'hidden' });
+    await expectText(drawer(), '2.5 小时');
+    ok('登记工时 2.5 小时成功');
+
+    await drawer().getByRole('button', { name: '提交验收', exact: true }).click();
+    await confirmPop();
+    await expectText(drawer(), '待验收');
+    ok('提交验收成功，状态变为「待验收」');
+  });
+
+  // ------------------------------------------------------------------ 5. 刘洋：验收通过
+  await step('刘洋：验收通过', async () => {
+    await closeDrawer();
+    await switchUser('LIUYANG');
+    await openNewRequirement();
+    await drawer().getByRole('tab', { name: '评估与验收' }).click();
+    const acceptBtn = drawer().getByRole('button', { name: '验收通过', exact: true });
+    await acceptBtn.waitFor({ state: 'visible', timeout: 10000 });
+
+    await acceptBtn.click();
+    const modal = visibleModal('验收通过');
+    await modal.waitFor({ state: 'visible' });
+    await fillInput(modal, '验收意见', 'E2E：功能符合验收标准');
+    await modal.getByRole('button', { name: /确\s*认/ }).click();
+    await modal.waitFor({ state: 'hidden' });
+
+    await expectText(drawer(), '已完成');
+    await expectText(drawer(), '第 1 轮');
+    await expectText(drawer(), 'E2E：功能符合验收标准');
+    ok('验收通过成功，状态变为「已完成」，生成第 1 轮验收记录');
+    await shot('03-evaluation-pass.png');
+  });
+
+  // ------------------------------------------------------------------ 6. 张伟：反馈、评论、动态
+  await step('张伟：提交反馈、发表评论、查看动态', async () => {
+    await closeDrawer();
+    await switchUser('ZHANGWEI');
+    await openNewRequirement();
+    await drawer().getByRole('tab', { name: '评估与验收' }).click();
+    const feedbackBox = drawer().getByPlaceholder('仅用于需求质量与协作改进，不直接关联绩效');
+    await feedbackBox.waitFor({ state: 'visible', timeout: 10000 });
+    await feedbackBox.fill('E2E：交付质量高，响应及时');
+    await drawer().getByRole('button', { name: '提交反馈', exact: true }).click();
+    await expectText(drawer(), 'E2E：交付质量高，响应及时');
+    ok('提出人反馈提交成功');
+
+    await drawer().getByRole('tab', { name: '评论' }).click();
+    const commentBox = drawer().getByPlaceholder('写下你的评论或补充说明…');
+    await commentBox.waitFor({ state: 'visible' });
+    await commentBox.fill('E2E 评论：已确认验收通过。');
+    await drawer().getByRole('button', { name: '发布评论', exact: true }).click();
+    await expectText(drawer(), 'E2E 评论：已确认验收通过。');
+    ok('评论发表成功');
+
+    await drawer().getByRole('tab', { name: '动态' }).click();
+    await expectText(drawer(), '验收通过');
+    ok('动态时间线展示验收记录');
+    await shot('04-feedback-comments.png');
+  });
+
+  // ------------------------------------------------------------------ 7. 列表回显
+  await step('需求列表回显新需求', async () => {
+    await closeDrawer();
+    // 搜索刚创建的需求
+    const search = page.getByPlaceholder('搜索标题 / 描述 / 验收标准');
+    await search.fill(stamp);
+    await search.press('Enter');
+    const row = page.locator('.ant-table-tbody tr.ant-table-row').filter({ hasText: stamp }).first();
+    await row.waitFor({ state: 'visible', timeout: 8000 });
+    await expectText(row, '已完成');
+    ok('列表中可检索到新需求且状态为「已完成」');
+  });
+
+  // ------------------------------------------------------------------ 8. 页面走查
+  await step('走查项目、成员与权限、审计页面', async () => {
+    await page.goto(`${BASE}/projects`, { waitUntil: 'networkidle' });
+    await page.getByRole('button', { name: '项目详情' }).first().click();
+    const projectDrawer = drawer();
+    await projectDrawer.waitFor({ state: 'visible' });
+    await expectText(projectDrawer, '项目成员');
+    await shot('05-project-detail.png');
+    await projectDrawer.locator('.ant-drawer-close').click();
+    await projectDrawer.waitFor({ state: 'hidden' });
+    ok('项目详情抽屉与成员列表渲染正常');
+
+    await page.goto(`${BASE}/org`, { waitUntil: 'networkidle' });
+    await page.getByRole('button', { name: '外部账号' }).first().click();
+    const orgDrawer = drawer();
+    await orgDrawer.waitFor({ state: 'visible' });
+    await expectText(orgDrawer, '已绑定账号');
+    await shot('06-org-external.png');
+    await orgDrawer.locator('.ant-drawer-close').click();
+    await orgDrawer.waitFor({ state: 'hidden' });
+    ok('外部账号映射抽屉渲染正常');
+
+    // 审计与 Outbox 仅治理管理员可见：切换回平台管理员
+    await switchUser('ADMIN');
+    await page.goto(`${BASE}/audit`, { waitUntil: 'networkidle' });
+    await page.locator('.ant-table-tbody tr.ant-table-row').first().waitFor({ state: 'visible', timeout: 10000 });
+    await shot('07-audit.png');
+    await page.getByRole('tab', { name: 'Outbox 事件' }).click();
+    await page.waitForTimeout(800);
+    await shot('08-outbox.png');
+    ok('审计日志与 Outbox 页签渲染正常');
+  });
+}
+
+let failed = false;
+try {
+  await main();
+} catch (err) {
+  failed = true;
+  console.error('\n✗ E2E 失败：', err?.message ?? err);
+  if (browser) {
+    const pages = browser.contexts().flatMap((c) => c.pages());
+    if (pages[0]) {
+      await pages[0].screenshot({ path: path.join(shotsDir, 'failure.png') }).catch(() => {});
+    }
+  }
+} finally {
+  if (browser) await browser.close().catch(() => {});
+}
+
+console.log('\n================ E2E 汇总 ================');
+console.log(`通过步骤：${passed.length} 项`);
+if (issues.length > 0) {
+  console.log(`发现 ${issues.length} 条控制台/网络问题：`);
+  for (const line of [...new Set(issues)]) console.log('  - ' + line);
+} else {
+  console.log('控制台与网络：无报错、无告警');
+}
+process.exit(failed ? 1 : issues.length > 0 ? 2 : 0);

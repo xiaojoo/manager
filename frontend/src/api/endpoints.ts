@@ -1,0 +1,228 @@
+import { http } from './http';
+import type {
+  AcceptanceConclusion,
+  AuditLogResponse,
+  AuthMeResponse,
+  DashboardOverviewResponse,
+  DepartmentResponse,
+  DevUserOption,
+  EmployeeResponse,
+  EvaluationBundleResponse,
+  ExternalAccountResponse,
+  ExternalProvider,
+  NotificationResponse,
+  OutboxEventResponse,
+  OutboxStatus,
+  PageResult,
+  PlatformRole,
+  ProjectDetailResponse,
+  ProjectResponse,
+  ProjectRole,
+  RequirementAction,
+  RequirementActivityResponse,
+  RequirementCommentResponse,
+  RequirementDetailResponse,
+  RequirementPriority,
+  RequirementStatus,
+  RequirementSummaryResponse,
+  RequirementType,
+} from './types';
+
+// ------------------------------------------------------------------ 认证
+
+export const authApi = {
+  devUsers: () => http.get<DevUserOption[]>('/auth/dev-users'),
+  me: () => http.get<AuthMeResponse>('/auth/me'),
+};
+
+// ------------------------------------------------------------------ 组织与员工
+
+export interface EmployeeQuery {
+  keyword?: string;
+  departmentId?: number;
+  status?: 'ACTIVE' | 'DISABLED';
+  page?: number;
+  size?: number;
+}
+
+export interface CreateEmployeePayload {
+  employeeNo: string;
+  name: string;
+  email?: string;
+  title?: string;
+  departmentId: number;
+}
+
+export interface UpdateEmployeePayload {
+  name: string;
+  email?: string;
+  title?: string;
+  departmentId: number;
+}
+
+export const identityApi = {
+  departments: () => http.get<DepartmentResponse[]>('/departments'),
+  createDepartment: (payload: { code: string; name: string; parentId?: number | null }) =>
+    http.post<DepartmentResponse>('/departments', payload),
+  updateDepartment: (id: number, payload: { name: string; parentId?: number | null }) =>
+    http.put<DepartmentResponse>(`/departments/${id}`, payload),
+  deactivateDepartment: (id: number) => http.post<DepartmentResponse>(`/departments/${id}/deactivate`),
+
+  employees: (query: EmployeeQuery) => http.get<PageResult<EmployeeResponse>>('/employees', { ...query }),
+  employee: (id: number) => http.get<EmployeeResponse>(`/employees/${id}`),
+  createEmployee: (payload: CreateEmployeePayload) => http.post<EmployeeResponse>('/employees', payload),
+  updateEmployee: (id: number, payload: UpdateEmployeePayload) =>
+    http.put<EmployeeResponse>(`/employees/${id}`, payload),
+  disableEmployee: (id: number, reason?: string) =>
+    http.post<EmployeeResponse>(`/employees/${id}/disable`, reason ? { reason } : {}),
+  enableEmployee: (id: number) => http.post<EmployeeResponse>(`/employees/${id}/enable`),
+  updatePlatformRoles: (id: number, platformRoles: PlatformRole[]) =>
+    http.put<EmployeeResponse>(`/employees/${id}/platform-roles`, { platformRoles }),
+
+  externalAccounts: (employeeId: number) =>
+    http.get<ExternalAccountResponse[]>(`/employees/${employeeId}/external-accounts`),
+  bindExternalAccount: (
+    employeeId: number,
+    payload: { provider: ExternalProvider; tenantId: string; externalUserId: string; displayName?: string },
+  ) => http.post<ExternalAccountResponse>(`/employees/${employeeId}/external-accounts`, payload),
+  unbindExternalAccount: (bindingId: number) => http.delete<void>(`/external-accounts/${bindingId}`),
+};
+
+// ------------------------------------------------------------------ 项目与成员
+
+export interface CreateProjectPayload {
+  code: string;
+  name: string;
+  description?: string;
+  initialAdminId: number;
+}
+
+export const projectApi = {
+  list: () => http.get<ProjectResponse[]>('/projects'),
+  get: (projectId: number) => http.get<ProjectDetailResponse>(`/projects/${projectId}`),
+  create: (payload: CreateProjectPayload) => http.post<ProjectDetailResponse>('/projects', payload),
+  update: (projectId: number, payload: { name: string; description?: string }) =>
+    http.put<ProjectDetailResponse>(`/projects/${projectId}`, payload),
+  addMember: (projectId: number, payload: { employeeId: number; role: ProjectRole }) =>
+    http.post(`/projects/${projectId}/members`, payload),
+  changeMemberRole: (projectId: number, employeeId: number, role: ProjectRole) =>
+    http.put(`/projects/${projectId}/members/${employeeId}`, { role }),
+  removeMember: (projectId: number, employeeId: number) =>
+    http.delete<void>(`/projects/${projectId}/members/${employeeId}`),
+};
+
+// ------------------------------------------------------------------ 需求
+
+export interface RequirementQuery {
+  projectId?: number;
+  statuses?: RequirementStatus[];
+  priority?: RequirementPriority;
+  assigneeId?: number;
+  requesterId?: number;
+  keyword?: string;
+  overdue?: boolean;
+  unassigned?: boolean;
+  page?: number;
+  size?: number;
+  sort?: string;
+}
+
+export interface RequirementFormPayload {
+  projectId?: number;
+  title: string;
+  description?: string;
+  requirementType: RequirementType;
+  priority: RequirementPriority;
+  businessOwnerId?: number | null;
+  dueDate?: string | null;
+  acceptanceCriteria?: string;
+}
+
+const ACTION_PATHS: Partial<Record<RequirementAction, string>> = {
+  SUBMIT: 'submit',
+  WITHDRAW: 'withdraw',
+  START_TRIAGE: 'triage',
+  ACCEPT_POOL: 'accept-pool',
+  CLAIM: 'claim',
+  RESUME: 'resume',
+  SUBMIT_ACCEPTANCE: 'submit-acceptance',
+};
+
+export const requirementApi = {
+  search: (query: RequirementQuery) => http.get<PageResult<RequirementSummaryResponse>>('/requirements', { ...query }),
+  get: (id: number) => http.get<RequirementDetailResponse>(`/requirements/${id}`),
+  create: (payload: RequirementFormPayload) => http.post<RequirementDetailResponse>('/requirements', payload),
+  update: (id: number, payload: Omit<RequirementFormPayload, 'projectId'>) =>
+    http.put<RequirementDetailResponse>(`/requirements/${id}`, payload),
+  simpleAction: (id: number, action: RequirementAction) => {
+    const path = ACTION_PATHS[action];
+    if (!path) throw new Error(`不支持的命令：${action}`);
+    return http.post<RequirementDetailResponse>(`/requirements/${id}/${path}`);
+  },
+  reasonAction: (id: number, action: 'reject' | 'hold' | 'reopen' | 'cancel', reason: string) =>
+    http.post<RequirementDetailResponse>(`/requirements/${id}/${action}`, { reason }),
+  assign: (id: number, assigneeId: number) =>
+    http.post<RequirementDetailResponse>(`/requirements/${id}/assign`, { assigneeId }),
+  transfer: (id: number, assigneeId: number, reason: string) =>
+    http.post<RequirementDetailResponse>(`/requirements/${id}/transfer`, { assigneeId, reason }),
+  logProgress: (id: number, hours: number, note?: string) =>
+    http.post<RequirementDetailResponse>(`/requirements/${id}/progress`, { hours, note }),
+  comments: (id: number) => http.get<RequirementCommentResponse[]>(`/requirements/${id}/comments`),
+  addComment: (id: number, body: string) =>
+    http.post<RequirementCommentResponse>(`/requirements/${id}/comments`, { body }),
+  activities: (id: number) => http.get<RequirementActivityResponse[]>(`/requirements/${id}/activities`),
+};
+
+// ------------------------------------------------------------------ 评估与验收
+
+export const evaluationApi = {
+  bundle: (requirementId: number) =>
+    http.get<EvaluationBundleResponse>(`/requirements/${requirementId}/evaluation`),
+  saveEvaluation: (requirementId: number, payload: { businessValue: number; urgency: number; effortDays: number }) =>
+    http.put<EvaluationBundleResponse>(`/requirements/${requirementId}/evaluation`, payload),
+  saveChecklist: (
+    requirementId: number,
+    items: Array<{ title: string; weight: number; done: boolean; sortOrder?: number }>,
+  ) => http.put<EvaluationBundleResponse>(`/requirements/${requirementId}/checklist`, { items }),
+  decideAcceptance: (
+    requirementId: number,
+    payload: { conclusion: AcceptanceConclusion; qualityScore: number; comment?: string },
+  ) => http.post<EvaluationBundleResponse>(`/requirements/${requirementId}/acceptance`, payload),
+  submitFeedback: (
+    requirementId: number,
+    payload: { satisfactionScore: number; timelinessScore: number; comment?: string },
+  ) => http.post<EvaluationBundleResponse>(`/requirements/${requirementId}/feedback`, payload),
+};
+
+// ------------------------------------------------------------------ 通知
+
+export const notificationApi = {
+  list: (params: { unreadOnly?: boolean; page?: number; size?: number }) =>
+    http.get<PageResult<NotificationResponse>>('/notifications', { ...params }),
+  unreadCount: () => http.get<{ count: number }>('/notifications/unread-count'),
+  markRead: (id: number) => http.post<NotificationResponse>(`/notifications/${id}/read`),
+  markAllRead: () => http.post<void>('/notifications/read-all'),
+};
+
+// ------------------------------------------------------------------ 审计 / Outbox / 报表
+
+export interface AuditQuery {
+  resourceType?: string;
+  resourceId?: number;
+  projectId?: number;
+  actorId?: number;
+  action?: string;
+  page?: number;
+  size?: number;
+}
+
+export const auditApi = {
+  search: (query: AuditQuery) => http.get<PageResult<AuditLogResponse>>('/audit-logs', { ...query }),
+  outbox: (query: { status?: OutboxStatus; page?: number; size?: number }) =>
+    http.get<PageResult<OutboxEventResponse>>('/admin/outbox', { ...query }),
+  retryOutbox: (id: number) => http.post<OutboxEventResponse>(`/admin/outbox/${id}/retry`),
+};
+
+export const reportApi = {
+  overview: (days: number) => http.get<DashboardOverviewResponse>('/reports/overview', { days }),
+};

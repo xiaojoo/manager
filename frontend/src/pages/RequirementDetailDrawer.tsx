@@ -1,0 +1,1059 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Alert,
+  App,
+  Avatar,
+  Button,
+  Checkbox,
+  DatePicker,
+  Descriptions,
+  Drawer,
+  Empty,
+  Form,
+  Input,
+  InputNumber,
+  Modal,
+  Popconfirm,
+  Progress,
+  Rate,
+  Select,
+  Skeleton,
+  Space,
+  Tabs,
+  Tag,
+  Timeline,
+  Typography,
+} from 'antd';
+import dayjs, { type Dayjs } from 'dayjs';
+import {
+  evaluationApi,
+  projectApi,
+  requirementApi,
+  type RequirementFormPayload,
+} from '../api/endpoints';
+import { describeError } from '../api/http';
+import type {
+  AcceptanceConclusion,
+  EvaluationBundleResponse,
+  ProjectMemberResponse,
+  RequirementAction,
+  RequirementActivityResponse,
+  RequirementCommentResponse,
+  RequirementDetailResponse,
+} from '../api/types';
+import { useAuth } from '../auth/AuthContext';
+import {
+  ACTION_LABEL,
+  ACTIVITY_META,
+  CONCLUSION_META,
+  PriorityTag,
+  STATUS_META,
+  StatusTag,
+  TypeTag,
+  formatDateTime,
+} from '../ui/meta';
+
+const { TextArea } = Input;
+
+interface Props {
+  open: boolean;
+  requirementId: number | null;
+  onClose: () => void;
+  onChanged: () => void;
+}
+
+type DialogState =
+  | { kind: 'edit' }
+  | { kind: 'assign' }
+  | { kind: 'transfer' }
+  | { kind: 'reason'; action: 'reject' | 'hold' | 'reopen' | 'cancel' }
+  | { kind: 'progress' }
+  | { kind: 'evaluation' }
+  | { kind: 'accept'; conclusion: AcceptanceConclusion }
+  | null;
+
+interface ChecklistDraft {
+  title: string;
+  weight: number;
+  done: boolean;
+}
+
+const SIMPLE_ACTIONS: RequirementAction[] = [
+  'SUBMIT',
+  'WITHDRAW',
+  'START_TRIAGE',
+  'ACCEPT_POOL',
+  'CLAIM',
+  'RESUME',
+  'SUBMIT_ACCEPTANCE',
+];
+const REASON_ACTIONS: Array<'reject' | 'hold' | 'reopen' | 'cancel'> = ['reject', 'hold', 'reopen', 'cancel'];
+const PRIMARY_ACTIONS = new Set<RequirementAction>([
+  'SUBMIT',
+  'START_TRIAGE',
+  'ACCEPT_POOL',
+  'CLAIM',
+  'RESUME',
+  'SUBMIT_ACCEPTANCE',
+]);
+const DANGER_ACTIONS = new Set<RequirementAction>(['REJECT', 'CANCEL']);
+
+export default function RequirementDetailDrawer({ open, requirementId, onClose, onChanged }: Props) {
+  const { message } = App.useApp();
+  const { version } = useAuth();
+  const [detail, setDetail] = useState<RequirementDetailResponse | null>(null);
+  const [bundle, setBundle] = useState<EvaluationBundleResponse | null>(null);
+  const [members, setMembers] = useState<ProjectMemberResponse[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [activeTab, setActiveTab] = useState('detail');
+  const [comments, setComments] = useState<RequirementCommentResponse[]>([]);
+  const [activities, setActivities] = useState<RequirementActivityResponse[]>([]);
+  const [commentText, setCommentText] = useState('');
+  const [submittingComment, setSubmittingComment] = useState(false);
+  const [dialog, setDialog] = useState<DialogState>(null);
+  const [checklistDraft, setChecklistDraft] = useState<ChecklistDraft[]>([]);
+  const [checklistDirty, setChecklistDirty] = useState(false);
+  const [savingChecklist, setSavingChecklist] = useState(false);
+  const [feedbackForm] = Form.useForm<{ satisfactionScore: number; timelinessScore: number; comment?: string }>();
+  const [dialogForm] = Form.useForm();
+
+  const loadAll = useCallback(
+    async (id: number) => {
+      setLoading(true);
+      setError(null);
+      try {
+        const current = await requirementApi.get(id);
+        const [evalBundle, project] = await Promise.all([
+          evaluationApi.bundle(id),
+          projectApi.get(current.projectId),
+        ]);
+        setDetail(current);
+        setBundle(evalBundle);
+        setMembers(project.members.filter((m) => m.active));
+      } catch (err) {
+        setError(describeError(err));
+      } finally {
+        setLoading(false);
+      }
+    },
+    [],
+  );
+
+  // 打开或切换需求时加载详情
+  useEffect(() => {
+    if (open && requirementId != null) {
+      setActiveTab('detail');
+      setDetail(null);
+      setBundle(null);
+      setComments([]);
+      setActivities([]);
+      setChecklistDirty(false);
+      void loadAll(requirementId);
+    }
+  }, [open, requirementId, loadAll]);
+
+  // 评估包变化时同步清单草稿
+  useEffect(() => {
+    if (bundle) {
+      setChecklistDraft(
+        bundle.checklist.map((item) => ({ title: item.title, weight: item.weight, done: item.done })),
+      );
+      setChecklistDirty(false);
+    }
+  }, [bundle]);
+
+  const loadComments = useCallback(async (id: number) => {
+    try {
+      setComments(await requirementApi.comments(id));
+    } catch (err) {
+      message.error(describeError(err));
+    }
+  }, [message]);
+
+  const loadActivities = useCallback(async (id: number) => {
+    try {
+      setActivities(await requirementApi.activities(id));
+    } catch (err) {
+      message.error(describeError(err));
+    }
+  }, [message]);
+
+  // 切换身份（开发模式切换员工号）时，在不关闭抽屉的前提下静默刷新数据与可执行动作
+  const versionRef = useRef(version);
+  const activeTabRef = useRef(activeTab);
+  activeTabRef.current = activeTab;
+  useEffect(() => {
+    if (versionRef.current === version) return;
+    versionRef.current = version;
+    if (!open || requirementId == null) return;
+    void loadAll(requirementId);
+    if (activeTabRef.current === 'comments') void loadComments(requirementId);
+    if (activeTabRef.current === 'activities') void loadActivities(requirementId);
+  }, [version, open, requirementId, loadAll, loadComments, loadActivities]);
+
+  useEffect(() => {
+    if (!open || requirementId == null) return;
+    if (activeTab === 'comments' && comments.length === 0) void loadComments(requirementId);
+    if (activeTab === 'activities' && activities.length === 0) void loadActivities(requirementId);
+  }, [open, requirementId, activeTab, comments.length, activities.length, loadComments, loadActivities]);
+
+  const refreshAll = useCallback(async () => {
+    if (requirementId == null) return;
+    await loadAll(requirementId);
+    if (activeTab === 'comments') await loadComments(requirementId);
+    if (activeTab === 'activities') await loadActivities(requirementId);
+    onChanged();
+  }, [requirementId, loadAll, activeTab, loadComments, loadActivities, onChanged]);
+
+  const runSimpleAction = useCallback(
+    async (action: RequirementAction) => {
+      if (requirementId == null) return;
+      try {
+        await requirementApi.simpleAction(requirementId, action);
+        message.success(`${ACTION_LABEL[action]}成功`);
+        await refreshAll();
+      } catch (err) {
+        message.error(describeError(err));
+      }
+    },
+    [requirementId, message, refreshAll],
+  );
+
+  const openDialog = (next: DialogState) => {
+    setDialog(next);
+  };
+
+  // Modal 的 destroyOnHidden 会在关闭时卸载 Form，因此等 dialog 状态更新、表单挂载后再回填初始值
+  useEffect(() => {
+    if (!dialog) return;
+    dialogForm.resetFields();
+    if (dialog.kind === 'evaluation' && bundle?.evaluation) {
+      dialogForm.setFieldsValue({
+        businessValue: bundle.evaluation.businessValue,
+        urgency: bundle.evaluation.urgency,
+        effortDays: bundle.evaluation.effortDays,
+      });
+    }
+    if (dialog.kind === 'edit' && detail) {
+      dialogForm.setFieldsValue({
+        title: detail.title,
+        description: detail.description,
+        requirementType: detail.requirementType,
+        priority: detail.priority,
+        businessOwnerId: detail.businessOwnerId,
+        dueDate: detail.dueDate ? dayjs(detail.dueDate) : null,
+        acceptanceCriteria: detail.acceptanceCriteria,
+      });
+    }
+    if (dialog.kind === 'accept') {
+      dialogForm.setFieldsValue({ qualityScore: 4 });
+    }
+    // 仅在打开/切换弹窗类型时回填
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dialog]);
+
+  const submitDialog = async () => {
+    if (!dialog || requirementId == null) return;
+    try {
+      const values = await dialogForm.validateFields();
+      switch (dialog.kind) {
+        case 'edit': {
+          const payload: Omit<RequirementFormPayload, 'projectId'> = {
+            title: values.title,
+            description: values.description,
+            requirementType: values.requirementType,
+            priority: values.priority,
+            businessOwnerId: values.businessOwnerId ?? null,
+            dueDate: values.dueDate ? (values.dueDate as Dayjs).format('YYYY-MM-DD') : null,
+            acceptanceCriteria: values.acceptanceCriteria,
+          };
+          await requirementApi.update(requirementId, payload);
+          message.success('需求已更新');
+          break;
+        }
+        case 'assign':
+          await requirementApi.assign(requirementId, values.assigneeId);
+          message.success('需求已分派');
+          break;
+        case 'transfer':
+          await requirementApi.transfer(requirementId, values.assigneeId, values.reason);
+          message.success('需求已转派');
+          break;
+        case 'reason':
+          await requirementApi.reasonAction(requirementId, dialog.action, values.reason);
+          message.success(`${ACTION_LABEL[reasonActionToUi(dialog.action)]}成功`);
+          break;
+        case 'progress':
+          await requirementApi.logProgress(requirementId, values.hours, values.note);
+          message.success('工时已登记');
+          break;
+        case 'evaluation':
+          await evaluationApi.saveEvaluation(requirementId, {
+            businessValue: values.businessValue,
+            urgency: values.urgency,
+            effortDays: values.effortDays,
+          });
+          message.success('实施前评估已保存');
+          break;
+        case 'accept':
+          await evaluationApi.decideAcceptance(requirementId, {
+            conclusion: dialog.conclusion,
+            qualityScore: values.qualityScore,
+            comment: values.comment?.trim() || undefined,
+          });
+          message.success(dialog.conclusion === 'PASS' ? '验收通过，需求已完成' : '已退回返工');
+          break;
+      }
+      setDialog(null);
+      await refreshAll();
+    } catch (err) {
+      if (err && typeof err === 'object' && 'errorFields' in err) return;
+      message.error(describeError(err));
+    }
+  };
+
+  const submitComment = async () => {
+    if (requirementId == null || !commentText.trim()) return;
+    setSubmittingComment(true);
+    try {
+      await requirementApi.addComment(requirementId, commentText.trim());
+      setCommentText('');
+      message.success('评论已发布');
+      await loadComments(requirementId);
+      await loadActivities(requirementId);
+    } catch (err) {
+      message.error(describeError(err));
+    } finally {
+      setSubmittingComment(false);
+    }
+  };
+
+  const saveChecklist = async () => {
+    if (requirementId == null) return;
+    for (const item of checklistDraft) {
+      if (!item.title.trim()) {
+        message.warning('验收条目名称不能为空');
+        return;
+      }
+    }
+    setSavingChecklist(true);
+    try {
+      const result = await evaluationApi.saveChecklist(
+        requirementId,
+        checklistDraft.map((item, index) => ({ ...item, title: item.title.trim(), sortOrder: index })),
+      );
+      setBundle(result);
+      setChecklistDirty(false);
+      message.success('验收清单已更新');
+      onChanged();
+    } catch (err) {
+      message.error(describeError(err));
+    } finally {
+      setSavingChecklist(false);
+    }
+  };
+
+  const submitFeedback = async () => {
+    if (requirementId == null) return;
+    try {
+      const values = await feedbackForm.validateFields();
+      const result = await evaluationApi.submitFeedback(requirementId, {
+        satisfactionScore: values.satisfactionScore,
+        timelinessScore: values.timelinessScore,
+        comment: values.comment?.trim() || undefined,
+      });
+      setBundle(result);
+      message.success('反馈已提交');
+      onChanged();
+    } catch (err) {
+      if (err && typeof err === 'object' && 'errorFields' in err) return;
+      message.error(describeError(err));
+    }
+  };
+
+  const actions = detail?.viewerActions ?? [];
+  const barActions = actions.filter(
+    (a) => !['ACCEPT_PASS', 'ACCEPT_REWORK', 'COMMENT', 'EDIT_EVALUATION', 'EDIT_CHECKLIST'].includes(a),
+  );
+  const activeMembers = useMemo(() => members.filter((m) => m.active), [members]);
+  const checklistTotal = checklistDraft.reduce((sum, item) => sum + (item.weight || 0), 0);
+  const checklistDone = checklistDraft.filter((i) => i.done).reduce((sum, item) => sum + (item.weight || 0), 0);
+  const draftPercent = checklistTotal > 0 ? Math.round((checklistDone * 1000) / checklistTotal) / 10 : 0;
+
+  const drawerTitle = detail ? (
+    <div style={{ paddingRight: 12 }}>
+      <Space size={8} wrap style={{ marginBottom: 6 }}>
+        <StatusTag status={detail.status} />
+        <PriorityTag priority={detail.priority} />
+        <TypeTag type={detail.requirementType} />
+        {detail.overdue && <Tag color="red">已逾期</Tag>}
+        <span className="muted" style={{ fontSize: 12 }}>
+          #{detail.id} · {detail.projectName}（{detail.projectCode}）
+        </span>
+      </Space>
+      <Typography.Title level={4} style={{ margin: 0, fontSize: 17 }}>
+        {detail.title}
+      </Typography.Title>
+    </div>
+  ) : (
+    '需求详情'
+  );
+
+  const dialogTitle = !dialog
+    ? ''
+    : dialog.kind === 'edit'
+      ? '编辑需求'
+      : dialog.kind === 'assign'
+        ? '分派执行人'
+        : dialog.kind === 'transfer'
+          ? '转派需求'
+          : dialog.kind === 'reason'
+            ? ACTION_LABEL[reasonActionToUi(dialog.action)]
+            : dialog.kind === 'progress'
+              ? '登记工时与进度'
+              : dialog.kind === 'evaluation'
+                ? '编辑实施前评估'
+                : dialog.conclusion === 'PASS'
+                  ? '验收通过'
+                  : '退回返工';
+
+  return (
+    <>
+      <Drawer
+        open={open}
+        onClose={onClose}
+        size={820}
+        title={drawerTitle}
+        destroyOnHidden
+        styles={{ body: { paddingTop: 12 } }}
+      >
+        {loading && !detail ? (
+          <Skeleton active paragraph={{ rows: 10 }} />
+        ) : error ? (
+          <Alert type="error" showIcon title="加载需求失败" description={error} />
+        ) : detail ? (
+          <>
+            {barActions.length > 0 && (
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 12 }}>
+                {barActions.map((action) => {
+                  const label = ACTION_LABEL[action];
+                  const common = {
+                    size: 'small' as const,
+                    type: PRIMARY_ACTIONS.has(action) ? ('primary' as const) : ('default' as const),
+                    danger: DANGER_ACTIONS.has(action),
+                  };
+                  if (SIMPLE_ACTIONS.includes(action)) {
+                    return (
+                      <Popconfirm
+                        key={action}
+                        title={`确认${label}？`}
+                        onConfirm={() => void runSimpleAction(action)}
+                      >
+                        <Button {...common}>{label}</Button>
+                      </Popconfirm>
+                    );
+                  }
+                  if (action === 'EDIT') {
+                    return (
+                      <Button key={action} {...common} onClick={() => openDialog({ kind: 'edit' })}>
+                        {label}
+                      </Button>
+                    );
+                  }
+                  if (action === 'ASSIGN') {
+                    return (
+                      <Button key={action} {...common} onClick={() => openDialog({ kind: 'assign' })}>
+                        {label}
+                      </Button>
+                    );
+                  }
+                  if (action === 'TRANSFER') {
+                    return (
+                      <Button key={action} {...common} onClick={() => openDialog({ kind: 'transfer' })}>
+                        {label}
+                      </Button>
+                    );
+                  }
+                  if (action === 'UPDATE_PROGRESS') {
+                    return (
+                      <Button key={action} {...common} onClick={() => openDialog({ kind: 'progress' })}>
+                        {label}
+                      </Button>
+                    );
+                  }
+                  if (REASON_ACTIONS.includes(action as 'reject' | 'hold' | 'reopen' | 'cancel')) {
+                    return (
+                      <Button
+                        key={action}
+                        {...common}
+                        onClick={() => openDialog({ kind: 'reason', action: action as 'reject' | 'hold' | 'reopen' | 'cancel' })}
+                      >
+                        {label}
+                      </Button>
+                    );
+                  }
+                  return null;
+                })}
+              </div>
+            )}
+
+            <Tabs
+              activeKey={activeTab}
+              onChange={setActiveTab}
+              items={[
+                {
+                  key: 'detail',
+                  label: '详情',
+                  children: (
+                    <>
+                      <Descriptions column={2} size="small" bordered>
+                        <Descriptions.Item label="所属项目">
+                          {detail.projectName} <span className="muted mono">{detail.projectCode}</span>
+                        </Descriptions.Item>
+                        <Descriptions.Item label="当前状态">
+                          <StatusTag status={detail.status} />
+                          {detail.holdPreviousStatus && (
+                            <span className="muted" style={{ marginLeft: 6, fontSize: 12 }}>
+                              挂起前：{STATUS_META[detail.holdPreviousStatus].label}
+                            </span>
+                          )}
+                        </Descriptions.Item>
+                        <Descriptions.Item label="提出人">{detail.requesterName ?? '—'}</Descriptions.Item>
+                        <Descriptions.Item label="业务负责人">{detail.businessOwnerName ?? '—'}</Descriptions.Item>
+                        <Descriptions.Item label="当前执行人">{detail.assigneeName ?? '待领取 / 待分配'}</Descriptions.Item>
+                        <Descriptions.Item label="截止日期">
+                          {detail.dueDate ? (
+                            <span style={{ color: detail.overdue ? '#c43d3d' : undefined, fontWeight: detail.overdue ? 600 : 400 }}>
+                              {detail.dueDate}
+                              {detail.overdue ? '（已逾期）' : ''}
+                            </span>
+                          ) : (
+                            '—'
+                          )}
+                        </Descriptions.Item>
+                        <Descriptions.Item label="已登记工时">{Number(detail.spentHours ?? 0)} 小时</Descriptions.Item>
+                        <Descriptions.Item label="创建人">{detail.createdByName ?? '—'}</Descriptions.Item>
+                        <Descriptions.Item label="创建时间">{formatDateTime(detail.createdAt)}</Descriptions.Item>
+                        <Descriptions.Item label="提交时间">{formatDateTime(detail.submittedAt)}</Descriptions.Item>
+                        <Descriptions.Item label="开始时间">{formatDateTime(detail.startedAt)}</Descriptions.Item>
+                        <Descriptions.Item label="完成时间">{formatDateTime(detail.completedAt)}</Descriptions.Item>
+                      </Descriptions>
+                      <div className="detail-section-title">需求描述</div>
+                      <div className="pre-block">{detail.description || '（未填写）'}</div>
+                      <div className="detail-section-title">验收标准</div>
+                      <div className="pre-block">{detail.acceptanceCriteria || '（未填写）'}</div>
+                    </>
+                  ),
+                },
+                {
+                  key: 'evaluation',
+                  label: '评估与验收',
+                  children: bundle ? (
+                    <div>
+                      <div className="detail-section-title" style={{ marginTop: 0 }}>
+                        实施前评估
+                        {bundle.canEditEvaluation && (
+                          <Button size="small" style={{ marginLeft: 'auto' }} onClick={() => openDialog({ kind: 'evaluation' })}>
+                            编辑评估
+                          </Button>
+                        )}
+                      </div>
+                      {bundle.evaluation ? (
+                        <div
+                          style={{
+                            display: 'grid',
+                            gridTemplateColumns: 'repeat(3, 1fr)',
+                            gap: 12,
+                            background: '#f6f9fc',
+                            border: '1px solid var(--line)',
+                            borderRadius: 12,
+                            padding: '12px 14px',
+                          }}
+                        >
+                          <div>
+                            <div className="muted" style={{ fontSize: 12 }}>业务价值</div>
+                            <Rate disabled value={bundle.evaluation.businessValue} style={{ fontSize: 14 }} />
+                          </div>
+                          <div>
+                            <div className="muted" style={{ fontSize: 12 }}>紧急度</div>
+                            <Rate disabled value={bundle.evaluation.urgency} style={{ fontSize: 14 }} />
+                          </div>
+                          <div>
+                            <div className="muted" style={{ fontSize: 12 }}>工作量估算</div>
+                            <div style={{ fontWeight: 700, fontSize: 16 }}>{Number(bundle.evaluation.effortDays)} 人天</div>
+                          </div>
+                          <div className="muted" style={{ fontSize: 11.5, gridColumn: '1 / -1' }}>
+                            维护人 {bundle.evaluation.createdByName ?? '—'} · 更新于 {formatDateTime(bundle.evaluation.updatedAt)}
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="muted" style={{ fontSize: 12.5 }}>
+                          暂无实施前评估{bundle.canEditEvaluation ? '，可点击右上角「编辑评估」补充。' : '。'}
+                        </div>
+                      )}
+
+                      <div className="detail-section-title">
+                        加权验收清单
+                        <span className="muted" style={{ fontWeight: 400, fontSize: 12 }}>
+                          完成度 {draftPercent}%（{checklistDone}/{checklistTotal} 权重）
+                        </span>
+                      </div>
+                      <Progress
+                        percent={draftPercent}
+                        size="small"
+                        strokeColor={{ from: '#4a86f5', to: '#22c07a' }}
+                        style={{ marginBottom: 10 }}
+                      />
+                      {checklistDraft.length === 0 ? (
+                        <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无验收条目" />
+                      ) : (
+                        <div className="stack" style={{ gap: 8 }}>
+                          {checklistDraft.map((item, index) => (
+                            <div
+                              key={index}
+                              style={{
+                                display: 'flex',
+                                alignItems: 'center',
+                                gap: 10,
+                                padding: '6px 10px',
+                                border: '1px solid var(--line)',
+                                borderRadius: 10,
+                                background: '#fff',
+                              }}
+                            >
+                              <Checkbox
+                                checked={item.done}
+                                disabled={!bundle.canEditChecklist}
+                                onChange={(e) => {
+                                  const next = [...checklistDraft];
+                                  next[index] = { ...item, done: e.target.checked };
+                                  setChecklistDraft(next);
+                                  setChecklistDirty(true);
+                                }}
+                              />
+                              {bundle.canEditChecklist ? (
+                                <>
+                                  <Input
+                                    value={item.title}
+                                    onChange={(e) => {
+                                      const next = [...checklistDraft];
+                                      next[index] = { ...item, title: e.target.value };
+                                      setChecklistDraft(next);
+                                      setChecklistDirty(true);
+                                    }}
+                                  />
+                                  <InputNumber
+                                    min={1}
+                                    max={100}
+                                    value={item.weight}
+                                    style={{ width: 84 }}
+                                    addonAfter="权重"
+                                    onChange={(value) => {
+                                      const next = [...checklistDraft];
+                                      next[index] = { ...item, weight: Number(value ?? 1) };
+                                      setChecklistDraft(next);
+                                      setChecklistDirty(true);
+                                    }}
+                                  />
+                                  <Button
+                                    size="small"
+                                    type="text"
+                                    danger
+                                    onClick={() => {
+                                      setChecklistDraft(checklistDraft.filter((_, i) => i !== index));
+                                      setChecklistDirty(true);
+                                    }}
+                                  >
+                                    删除
+                                  </Button>
+                                </>
+                              ) : (
+                                <>
+                                  <span style={{ flex: 1, textDecoration: item.done ? 'line-through' : undefined, color: item.done ? 'var(--ink3)' : undefined }}>
+                                    {item.title}
+                                  </span>
+                                  <Tag>权重 {item.weight}</Tag>
+                                </>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                      {bundle.canEditChecklist && (
+                        <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
+                          <Button
+                            size="small"
+                            onClick={() => {
+                              setChecklistDraft([...checklistDraft, { title: '', weight: 10, done: false }]);
+                              setChecklistDirty(true);
+                            }}
+                          >
+                            添加条目
+                          </Button>
+                          <Button size="small" type="primary" loading={savingChecklist} disabled={!checklistDirty} onClick={() => void saveChecklist()}>
+                            保存清单
+                          </Button>
+                          {checklistDirty && (
+                            <Button
+                              size="small"
+                              onClick={() => {
+                                setChecklistDraft(
+                                  bundle.checklist.map((item) => ({ title: item.title, weight: item.weight, done: item.done })),
+                                );
+                                setChecklistDirty(false);
+                              }}
+                            >
+                              撤销修改
+                            </Button>
+                          )}
+                        </div>
+                      )}
+
+                      <div className="detail-section-title">验收记录</div>
+                      {bundle.acceptanceRecords.length === 0 ? (
+                        <div className="muted" style={{ fontSize: 12.5 }}>暂无验收记录</div>
+                      ) : (
+                        <div className="stack" style={{ gap: 8 }}>
+                          {bundle.acceptanceRecords.map((record) => (
+                            <div
+                              key={record.id}
+                              style={{ border: '1px solid var(--line)', borderRadius: 10, padding: '8px 12px', background: '#fff' }}
+                            >
+                              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                                <Tag>第 {record.reviewRound} 轮</Tag>
+                                <Tag color={CONCLUSION_META[record.conclusion].color}>{CONCLUSION_META[record.conclusion].label}</Tag>
+                                <span className="muted" style={{ fontSize: 12 }}>
+                                  验收质量评分
+                                </span>
+                                <Rate disabled value={record.qualityScore} style={{ fontSize: 12 }} />
+                                <span className="muted" style={{ fontSize: 12, marginLeft: 'auto' }}>
+                                  {record.reviewerName} · {formatDateTime(record.createdAt)}
+                                </span>
+                              </div>
+                              <div className="muted" style={{ fontSize: 12, marginTop: 4 }}>
+                                清单完成度 {Number(record.completionPercent)}%
+                              </div>
+                              {record.commentText && <div style={{ marginTop: 4 }}>{record.commentText}</div>}
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                      {bundle.canAccept && (
+                        <div
+                          style={{
+                            marginTop: 12,
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: 10,
+                            padding: '10px 12px',
+                            background: '#eef4ff',
+                            borderRadius: 10,
+                          }}
+                        >
+                          <span style={{ fontWeight: 600 }}>当前待验收：</span>
+                          <Button type="primary" onClick={() => openDialog({ kind: 'accept', conclusion: 'PASS' })}>
+                            验收通过
+                          </Button>
+                          <Button danger onClick={() => openDialog({ kind: 'accept', conclusion: 'REWORK' })}>
+                            退回返工
+                          </Button>
+                        </div>
+                      )}
+
+                      <div className="detail-section-title">提出人反馈</div>
+                      {bundle.feedback ? (
+                        <div style={{ border: '1px solid var(--line)', borderRadius: 10, padding: '10px 12px', background: '#fff' }}>
+                          <div style={{ display: 'flex', gap: 24, flexWrap: 'wrap' }}>
+                            <span>
+                              满意度 <Rate disabled value={bundle.feedback.satisfactionScore} style={{ fontSize: 13 }} />
+                            </span>
+                            <span>
+                              及时性 <Rate disabled value={bundle.feedback.timelinessScore} style={{ fontSize: 13 }} />
+                            </span>
+                          </div>
+                          {bundle.feedback.commentText && <div style={{ marginTop: 6 }}>{bundle.feedback.commentText}</div>}
+                          <div className="muted" style={{ fontSize: 12, marginTop: 6 }}>
+                            {bundle.feedback.requesterName} · {formatDateTime(bundle.feedback.createdAt)}
+                          </div>
+                        </div>
+                      ) : bundle.canSubmitFeedback ? (
+                        <Form form={feedbackForm} layout="vertical" initialValues={{ satisfactionScore: 5, timelinessScore: 4 }}>
+                          <Space size={24} wrap>
+                            <Form.Item name="satisfactionScore" label="满意度" rules={[{ required: true, message: '请选择满意度' }]} style={{ marginBottom: 8 }}>
+                              <Rate />
+                            </Form.Item>
+                            <Form.Item name="timelinessScore" label="及时性" rules={[{ required: true, message: '请选择及时性' }]} style={{ marginBottom: 8 }}>
+                              <Rate />
+                            </Form.Item>
+                          </Space>
+                          <Form.Item name="comment" label="反馈意见" style={{ marginBottom: 8 }}>
+                            <TextArea rows={2} maxLength={1000} placeholder="仅用于需求质量与协作改进，不直接关联绩效" />
+                          </Form.Item>
+                          <Button type="primary" onClick={() => void submitFeedback()}>
+                            提交反馈
+                          </Button>
+                        </Form>
+                      ) : (
+                        <div className="muted" style={{ fontSize: 12.5 }}>
+                          暂无反馈。仅需求提出人可在需求完成后提交一次反馈。
+                        </div>
+                      )}
+                    </div>
+                  ) : (
+                    <Skeleton active />
+                  ),
+                },
+                {
+                  key: 'comments',
+                  label: '评论',
+                  children: (
+                    <div>
+                      {comments.length === 0 ? (
+                        <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无评论" />
+                      ) : (
+                        <div>
+                          {comments.map((item) => (
+                            <div
+                              key={item.id}
+                              style={{
+                                display: 'flex',
+                                gap: 10,
+                                padding: '10px 0',
+                                borderBottom: '1px solid var(--line2)',
+                              }}
+                            >
+                              <Avatar size={30} style={{ flex: 'none' }}>
+                                {item.authorName?.slice(0, 1)}
+                              </Avatar>
+                              <div style={{ flex: 1, minWidth: 0 }}>
+                                <div style={{ fontWeight: 600 }}>
+                                  {item.authorName}
+                                  <span className="muted" style={{ fontWeight: 400, fontSize: 11.5, marginLeft: 8 }}>
+                                    {formatDateTime(item.createdAt)}
+                                  </span>
+                                </div>
+                                <div style={{ whiteSpace: 'pre-wrap', color: 'var(--ink2)', marginTop: 3 }}>{item.body}</div>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                      <div style={{ marginTop: 12 }}>
+                        <TextArea
+                          rows={3}
+                          maxLength={2000}
+                          showCount
+                          value={commentText}
+                          onChange={(e) => setCommentText(e.target.value)}
+                          placeholder="写下你的评论或补充说明…"
+                        />
+                        <div style={{ marginTop: 8, textAlign: 'right' }}>
+                          <Button type="primary" loading={submittingComment} disabled={!commentText.trim()} onClick={() => void submitComment()}>
+                            发布评论
+                          </Button>
+                        </div>
+                      </div>
+                    </div>
+                  ),
+                },
+                {
+                  key: 'activities',
+                  label: '动态',
+                  children: activities.length === 0 ? (
+                    <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无动态" />
+                  ) : (
+                    <Timeline
+                      items={activities.map((item) => ({
+                        color: item.toStatus === 'DONE' ? 'green' : item.toStatus === 'REJECTED' ? 'red' : 'blue',
+                        content: (
+                          <div>
+                            <div>
+                              <strong>{item.actorName}</strong>{' '}
+                              <span className="muted">{ACTIVITY_META[item.activityType] ?? item.activityType}</span>
+                              {item.fromStatus && item.toStatus && item.fromStatus !== item.toStatus && (
+                                <span style={{ marginLeft: 6 }}>
+                                  <StatusTag status={item.fromStatus} />
+                                  →
+                                  <StatusTag status={item.toStatus} />
+                                </span>
+                              )}
+                            </div>
+                            <div style={{ marginTop: 2 }}>{item.detail}</div>
+                            <div className="muted" style={{ fontSize: 11.5, marginTop: 2 }}>
+                              {formatDateTime(item.createdAt)}
+                            </div>
+                          </div>
+                        ),
+                      }))}
+                    />
+                  ),
+                },
+              ]}
+            />
+          </>
+        ) : null}
+      </Drawer>
+
+      <Modal
+        open={dialog !== null}
+        title={dialogTitle}
+        onCancel={() => setDialog(null)}
+        onOk={() => void submitDialog()}
+        okText="确认"
+        cancelText="取消"
+        okButtonProps={{ danger: dialog?.kind === 'accept' && dialog.conclusion === 'REWORK' }}
+        destroyOnHidden
+      >
+        <Form form={dialogForm} layout="vertical">
+          {dialog?.kind === 'edit' && (
+            <>
+              <Form.Item name="title" label="需求标题" rules={[{ required: true, message: '请输入需求标题' }]}>
+                <Input maxLength={160} />
+              </Form.Item>
+              <Form.Item name="description" label="需求描述">
+                <TextArea rows={3} maxLength={4000} />
+              </Form.Item>
+              <Space size={16} style={{ display: 'flex' }}>
+                <Form.Item name="requirementType" label="需求类型" rules={[{ required: true }]} style={{ flex: 1 }}>
+                  <Select
+                    options={[
+                      { value: 'FEATURE', label: '功能' },
+                      { value: 'ENHANCEMENT', label: '优化' },
+                      { value: 'DEFECT', label: '缺陷' },
+                    ]}
+                  />
+                </Form.Item>
+                <Form.Item name="priority" label="优先级" rules={[{ required: true }]} style={{ flex: 1 }}>
+                  <Select
+                    options={[
+                      { value: 'URGENT', label: '紧急' },
+                      { value: 'HIGH', label: '高' },
+                      { value: 'MEDIUM', label: '中' },
+                      { value: 'LOW', label: '低' },
+                    ]}
+                  />
+                </Form.Item>
+              </Space>
+              <Space size={16} style={{ display: 'flex' }}>
+                <Form.Item name="businessOwnerId" label="业务负责人" style={{ flex: 1 }}>
+                  <Select
+                    allowClear
+                    placeholder="可选"
+                    options={activeMembers.map((m) => ({ value: m.employeeId, label: `${m.name}（${m.role}）` }))}
+                  />
+                </Form.Item>
+                <Form.Item name="dueDate" label="截止日期" style={{ flex: 1 }}>
+                  <DatePicker style={{ width: '100%' }} />
+                </Form.Item>
+              </Space>
+              <Form.Item name="acceptanceCriteria" label="验收标准">
+                <TextArea rows={3} maxLength={4000} />
+              </Form.Item>
+            </>
+          )}
+
+          {dialog?.kind === 'assign' && (
+            <Form.Item name="assigneeId" label="执行人" rules={[{ required: true, message: '请选择执行人' }]}>
+              <Select
+                placeholder="选择同一项目的有效成员"
+                options={activeMembers.map((m) => ({ value: m.employeeId, label: `${m.name}（${m.employeeNo}）· ${m.role}` }))}
+              />
+            </Form.Item>
+          )}
+
+          {dialog?.kind === 'transfer' && (
+            <>
+              <Form.Item name="assigneeId" label="接收人" rules={[{ required: true, message: '请选择接收人' }]}>
+                <Select
+                  placeholder="选择同一项目的有效成员"
+                  options={activeMembers
+                    .filter((m) => m.employeeId !== detail?.assigneeId)
+                    .map((m) => ({ value: m.employeeId, label: `${m.name}（${m.employeeNo}）· ${m.role}` }))}
+                />
+              </Form.Item>
+              <Form.Item name="reason" label="转派理由" rules={[{ required: true, message: '请填写转派理由' }]}>
+                <TextArea rows={3} maxLength={500} />
+              </Form.Item>
+            </>
+          )}
+
+          {dialog?.kind === 'reason' && (
+            <Form.Item
+              name="reason"
+              label={dialog.action === 'reopen' ? '重新打开理由' : dialog.action === 'hold' ? '挂起理由' : dialog.action === 'reject' ? '拒绝理由' : '取消理由'}
+              rules={[{ required: true, message: '请填写理由' }]}
+            >
+              <TextArea rows={3} maxLength={500} />
+            </Form.Item>
+          )}
+
+          {dialog?.kind === 'progress' && (
+            <>
+              <Form.Item name="hours" label="本次工时（小时）" rules={[{ required: true, message: '请填写工时' }]}>
+                <InputNumber min={0.25} max={24} step={0.25} style={{ width: '100%' }} />
+              </Form.Item>
+              <Form.Item name="note" label="进度说明">
+                <TextArea rows={3} maxLength={500} placeholder="本次完成了什么…" />
+              </Form.Item>
+            </>
+          )}
+
+          {dialog?.kind === 'evaluation' && (
+            <>
+              <Space size={16} style={{ display: 'flex' }}>
+                <Form.Item name="businessValue" label="业务价值（1-5）" rules={[{ required: true }]} style={{ flex: 1 }}>
+                  <InputNumber min={1} max={5} precision={0} style={{ width: '100%' }} />
+                </Form.Item>
+                <Form.Item name="urgency" label="紧急度（1-5）" rules={[{ required: true }]} style={{ flex: 1 }}>
+                  <InputNumber min={1} max={5} precision={0} style={{ width: '100%' }} />
+                </Form.Item>
+                <Form.Item name="effortDays" label="工作量估算（人天）" rules={[{ required: true }]} style={{ flex: 1 }}>
+                  <InputNumber min={0.25} max={9999} step={0.25} precision={2} style={{ width: '100%' }} />
+                </Form.Item>
+              </Space>
+            </>
+          )}
+
+          {dialog?.kind === 'accept' && (
+            <>
+              <Alert
+                type={dialog.conclusion === 'PASS' ? 'success' : 'warning'}
+                showIcon
+                style={{ marginBottom: 12 }}
+                title={
+                  dialog.conclusion === 'PASS'
+                    ? '通过后需求将进入「已完成」，提出人可提交完成反馈。'
+                    : '退回后需求进入「返工中」，执行人需根据意见整改并重新提交验收。'
+                }
+              />
+              <Form.Item name="qualityScore" label="验收质量评分（1-5）" rules={[{ required: true, message: '请填写质量评分' }]}>
+                <InputNumber min={1} max={5} precision={0} style={{ width: '100%' }} />
+              </Form.Item>
+              <Form.Item
+                name="comment"
+                label={dialog.conclusion === 'PASS' ? '验收意见' : '退回原因（必填）'}
+                rules={dialog.conclusion === 'REWORK' ? [{ required: true, message: '退回返工必须填写理由' }] : []}
+              >
+                <TextArea rows={3} maxLength={1000} />
+              </Form.Item>
+            </>
+          )}
+        </Form>
+      </Modal>
+    </>
+  );
+}
+
+function reasonActionToUi(action: 'reject' | 'hold' | 'reopen' | 'cancel'): RequirementAction {
+  switch (action) {
+    case 'reject':
+      return 'REJECT';
+    case 'hold':
+      return 'HOLD';
+    case 'reopen':
+      return 'REOPEN';
+    default:
+      return 'CANCEL';
+  }
+}

@@ -1,0 +1,22 @@
+package com.enterprise.manager.modules.project.dto;
+
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
+import jakarta.validation.constraints.Size;
+
+public record CreateProjectRequest(
+        @NotBlank(message = "项目编码不能为空")
+        @Pattern(regexp = "[A-Za-z0-9_-]{2,32}", message = "项目编码为 2-32 位字母、数字、下划线或连字符")
+        String code,
+
+        @NotBlank(message = "项目名称不能为空")
+        @Size(max = 160, message = "项目名称不超过 160 字")
+        String name,
+
+        @Size(max = 2000, message = "项目描述不超过 2000 字")
+        String description,
+
+        @NotNull(message = "初始项目管理员不能为空")
+        Long initialAdminId) {
+}

@@ -1,0 +1,29 @@
+{
+  "name": "manager-frontend",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "企业管理平台前端（React 19 + TypeScript + Ant Design 6 + Vite）",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "e2e": "node e2e/smoke.mjs"
+  },
+  "dependencies": {
+    "@ant-design/icons": "^6.3.4",
+    "antd": "^6.7.4",
+    "dayjs": "^1.11.23",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-router-dom": "^7.18.8"
+  },
+  "devDependencies": {
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "playwright-core": "^1.66.0",
+    "typescript": "~5.9.3",
+    "vite": "^8.4.4"
+  }
+}

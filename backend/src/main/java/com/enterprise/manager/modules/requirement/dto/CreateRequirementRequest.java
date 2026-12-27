@@ -1,0 +1,34 @@
+package com.enterprise.manager.modules.requirement.dto;
+
+import com.enterprise.manager.modules.requirement.enums.RequirementPriority;
+import com.enterprise.manager.modules.requirement.enums.RequirementType;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
+
+import java.time.LocalDate;
+
+public record CreateRequirementRequest(
+        @NotNull(message = "所属项目不能为空")
+        Long projectId,
+
+        @NotBlank(message = "需求标题不能为空")
+        @Size(max = 160, message = "需求标题不超过 160 字")
+        String title,
+
+        @Size(max = 4000, message = "需求描述不超过 4000 字")
+        String description,
+
+        @NotNull(message = "需求类型不能为空")
+        RequirementType requirementType,
+
+        @NotNull(message = "优先级不能为空")
+        RequirementPriority priority,
+
+        Long businessOwnerId,
+
+        LocalDate dueDate,
+
+        @Size(max = 4000, message = "验收标准不超过 4000 字")
+        String acceptanceCriteria) {
+}

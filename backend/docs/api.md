@@ -1,0 +1,144 @@
+# 企业管理平台 API 文档
+
+- Base URL：`http://localhost:8080`，业务接口统一以 `/api` 为前缀
+- 内容类型：`application/json`
+- 认证（开发模式）：请求头 `X-Dev-User: <员工号>`（大写，如 `ZHANGWEI`）；不带头时回退到 `app.security.dev-default-user`（dev 配置为 `ADMIN`）。生产 `oidc` 模式使用 `Authorization: Bearer <Keycloak JWT>`。
+
+## 统一约定
+
+成功响应：
+
+```json
+{ "code": "OK", "message": "success", "data": { }, "timestamp": "2026-12-18T02:30:00Z" }
+```
+
+错误响应（HTTP 状态码 + 同样结构）：
+
+| HTTP | code | 说明 |
+| --- | --- | --- |
+| 400 | `VALIDATION_FAILED` | 参数校验失败，`details.fields` 给出字段级错误 |
+| 401 | `UNAUTHORIZED` | 未登录、账号停用或不存在 |
+| 403 | `FORBIDDEN` | 无权限 |
+| 404 | `NOT_FOUND` | 资源不存在 |
+| 409 | `CONFLICT` | 状态冲突 / 唯一约束冲突 |
+
+分页响应 `PageResult<T>`：`{ items, page, size, total, totalPages }`（`page` 从 0 开始）。
+
+## 枚举
+
+- `RequirementStatus`：`DRAFT`、`SUBMITTED`、`TRIAGE`、`OPEN`、`IN_PROGRESS`、`ON_HOLD`、`REWORK`、`IN_REVIEW`、`DONE`、`REJECTED`、`CANCELLED`
+- `Priority`：`LOW`、`MEDIUM`、`HIGH`、`URGENT`
+- `RequirementType`：`FEATURE`、`ENHANCEMENT`、`DEFECT`
+- `ProjectRole`：`PROJECT_ADMIN`、`PROJECT_MANAGER`、`ACCEPTOR`、`EXECUTOR`
+- `PlatformRole`：`PLATFORM_ADMIN`、`ORG_ADMIN`
+- `AcceptanceConclusion`：`PASS`、`REWORK`
+- `ExternalProvider`：`WECOM`、`DINGTALK`、`FEISHU`、`KEYCLOAK_UPSTREAM`、`HR`、`LDAP`、`DISCOURSE`
+- `OutboxStatus`：`PENDING`、`SENT`、`FAILED`
+
+---
+
+## 认证
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET | `/api/auth/me` | 当前登录员工：`employeeId, employeeNo, name, title, departmentName, platformRoles, authMode` |
+| GET | `/api/auth/dev-users` | 仅 dev 模式：可供切换的演示账号列表（无需登录头） |
+
+## 组织与员工（identity）
+
+| 方法 | 路径 | 权限 | 请求 / 说明 |
+| --- | --- | --- | --- |
+| GET | `/api/departments` | 登录 | 部门列表（含 `active`、`employeeCount`） |
+| POST | `/api/departments` | ORG_ADMIN | `{ code, name, parentId? }`，code 唯一 |
+| PUT | `/api/departments/{id}` | ORG_ADMIN | `{ name, parentId? }`，禁止形成环 |
+| POST | `/api/departments/{id}/deactivate` | ORG_ADMIN | 停用部门；存在在职员工或启用子部门时拒绝 |
+| GET | `/api/employees` | 登录 | 查询参数：`keyword`、`departmentId`、`status(ACTIVE\|DISABLED)`、`page`、`size` |
+| GET | `/api/employees/{id}` | 登录 | 员工详情 |
+| POST | `/api/employees` | ORG_ADMIN | `{ employeeNo, name, email?, title?, departmentId }`，employeeNo 自动转大写且唯一 |
+| PUT | `/api/employees/{id}` | ORG_ADMIN | `{ name, email?, title?, departmentId }` |
+| POST | `/api/employees/{id}/disable` | ORG_ADMIN | `{ reason? }`，不可停用自己 |
+| POST | `/api/employees/{id}/enable` | ORG_ADMIN | 启用员工 |
+| PUT | `/api/employees/{id}/platform-roles` | PLATFORM_ADMIN | `{ platformRoles: PlatformRole[] }` |
+| GET | `/api/employees/{employeeId}/external-accounts` | 登录 | 该员工的外部账号绑定列表 |
+| POST | `/api/employees/{employeeId}/external-accounts` | ORG_ADMIN | `{ provider, tenantId, externalUserId, displayName? }`；同 provider+tenantId+externalUserId 仅可绑定一名员工 |
+| DELETE | `/api/external-accounts/{bindingId}` | ORG_ADMIN | 解绑外部账号 |
+
+## 项目与成员（project）
+
+| 方法 | 路径 | 权限 | 请求 / 说明 |
+| --- | --- | --- | --- |
+| GET | `/api/projects` | 登录 | 当前用户可见项目（平台管理员可见全部，`myRole` 可为 null） |
+| POST | `/api/projects` | ORG_ADMIN / PLATFORM_ADMIN | `{ code, name, description?, initialAdminId }`，创建人自动加入；初始管理员成为 `PROJECT_ADMIN` |
+| GET | `/api/projects/{projectId}` | 项目成员 / 治理管理员 | 项目详情：`members、canManageMembers、canEditProject、myRole` |
+| PUT | `/api/projects/{projectId}` | 项目管理员 | `{ name, description? }` |
+| POST | `/api/projects/{projectId}/members` | 项目管理员 | `{ employeeId, role }`，员工须在职 |
+| PUT | `/api/projects/{projectId}/members/{employeeId}` | 项目管理员 | `{ role }`，不能移除/降级最后一名项目管理员 |
+| DELETE | `/api/projects/{projectId}/members/{employeeId}` | 项目管理员 | 移除成员（逻辑退出，保留历史审计与需求引用） |
+
+## 需求（requirement）
+
+| 方法 | 路径 | 请求 / 说明 |
+| --- | --- | --- |
+| GET | `/api/requirements` | 查询参数：`projectId`、`statuses`（多值）、`priority`、`assigneeId`、`requesterId`、`keyword`、`overdue`、`unassigned`、`page`、`size`、`sort=字段,方向`（字段：`id/createdAt/updatedAt/dueDate/priority/status/title`，默认 `createdAt,desc`） |
+| POST | `/api/requirements` | 创建草稿：`{ projectId, title, description?, requirementType, priority, businessOwnerId?, dueDate?(YYYY-MM-DD), acceptanceCriteria? }`，须为项目成员 |
+| GET | `/api/requirements/{id}` | 详情，含 `viewerActions`（当前用户可执行动作列表） |
+| PUT | `/api/requirements/{id}` | 编辑：`{ title, description?, requirementType, priority, businessOwnerId?, dueDate?, acceptanceCriteria? }` |
+| POST | `/api/requirements/{id}/submit` | 草稿 → `SUBMITTED`（无 body） |
+| POST | `/api/requirements/{id}/withdraw` | `SUBMITTED` → `DRAFT` |
+| POST | `/api/requirements/{id}/triage` | `SUBMITTED` → `TRIAGE`（项目经理/项目管理员） |
+| POST | `/api/requirements/{id}/accept-pool` | `TRIAGE` → `OPEN`（待领取池） |
+| POST | `/api/requirements/{id}/reject` | `{ reason }`（必填）→ `REJECTED` |
+| POST | `/api/requirements/{id}/hold` | `{ reason }`（必填）→ `ON_HOLD`，记录挂起前状态 |
+| POST | `/api/requirements/{id}/resume` | 从 `ON_HOLD` 恢复到挂起前状态（无 body） |
+| POST | `/api/requirements/{id}/claim` | 执行人原子领取 `OPEN` 需求 → `IN_PROGRESS`；并发下仅一人成功 |
+| POST | `/api/requirements/{id}/assign` | `{ assigneeId }`，项目管理员/经理分派执行人 |
+| POST | `/api/requirements/{id}/progress` | `{ hours: 0.25–24, note? }`，登记工时并记录动态 |
+| POST | `/api/requirements/{id}/submit-acceptance` | `IN_PROGRESS` / `REWORK` → `IN_REVIEW` |
+| POST | `/api/requirements/{id}/reopen` | `{ reason }` → 重新打开为进行中（从 `DONE`/`REJECTED`/`CANCELLED` 等） |
+| POST | `/api/requirements/{id}/cancel` | `{ reason }` → `CANCELLED` |
+| POST | `/api/requirements/{id}/transfer` | `{ assigneeId, reason }`，转派给其他在职项目成员 |
+| GET | `/api/requirements/{id}/comments` | 评论列表 |
+| POST | `/api/requirements/{id}/comments` | `{ body }` 发表评论 |
+| GET | `/api/requirements/{id}/activities` | 需求动态时间线（状态变更、领取、分派、工时、转派等） |
+
+所有命令接口返回更新后的 `RequirementDetailResponse`，并写入审计日志与 Outbox 事件。
+
+## 评估、验收与反馈（evaluation）
+
+| 方法 | 路径 | 请求 / 说明 |
+| --- | --- | --- |
+| GET | `/api/requirements/{requirementId}/evaluation` | 返回 `EvaluationBundleResponse`：`evaluation、checklist、totalWeight、doneWeight、completionPercent、acceptanceRecords、feedback、canEditEvaluation、canEditChecklist、canAccept、canSubmitFeedback` |
+| PUT | `/api/requirements/{requirementId}/evaluation` | `{ businessValue: 1–5, urgency: 1–5, effortDays: ≥0.25 }` |
+| PUT | `/api/requirements/{requirementId}/checklist` | `{ items: [{ title, weight: 1–100, done, sortOrder? }] }`，整体替换并重算权重完成度 |
+| POST | `/api/requirements/{requirementId}/acceptance` | `{ conclusion: PASS\|REWORK, qualityScore: 1–5, comment? }`；`REWORK` 时 `comment` 必填，需求退回 `REWORK` 且验收轮次 +1 |
+| POST | `/api/requirements/{requirementId}/feedback` | `{ satisfactionScore: 1–5, timelinessScore: 1–5, comment? }`，仅提出人在需求完成后可提交 |
+
+## 通知（notification）
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET | `/api/notifications` | 查询参数：`unreadOnly`、`page`、`size`；仅返回当前用户通知 |
+| GET | `/api/notifications/unread-count` | 返回 `{ count }` |
+| POST | `/api/notifications/{id}/read` | 标记单条已读 |
+| POST | `/api/notifications/read-all` | 全部标为已读 |
+
+## 审计与 Outbox（audit / notification）
+
+| 方法 | 路径 | 权限 | 说明 |
+| --- | --- | --- | --- |
+| GET | `/api/audit-logs` | PLATFORM_ADMIN / ORG_ADMIN | 查询参数：`resourceType`、`resourceId`、`projectId`、`actorId`、`action`、`page`、`size`；返回含 `summary、beforeData、afterData、reason、occurredAt` |
+| GET | `/api/admin/outbox` | PLATFORM_ADMIN | 查询参数：`status`、`page`、`size` |
+| POST | `/api/admin/outbox/{id}/retry` | PLATFORM_ADMIN | 重置为 `PENDING` 并清空尝试次数；`PENDING` 状态返回 409 |
+
+## 报表（report）
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET | `/api/reports/overview?days=14` | 总览数据：`projectCount、total、open、done、completedInPeriod、overdue、completionRate、byStatus、byPriority、throughput[]、projects[]、workload[]`；按当前用户可见项目范围统计 |
+
+## 其他
+
+| 路径 | 说明 |
+| --- | --- |
+| `GET /actuator/health` | 健康检查 |
+| `GET /actuator/info` | 应用信息 |

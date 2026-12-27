@@ -1,0 +1,30 @@
+# 本地开发环境：H2（PostgreSQL 兼容模式）内存库，启动即用，无需安装数据库。
+# 与生产环境共用同一套 Flyway 迁移脚本与 JPA 映射。
+spring:
+  datasource:
+    url: jdbc:h2:mem:manager;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE
+    driver-class-name: org.h2.Driver
+    username: sa
+    password: ""
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    show-sql: false
+  flyway:
+    enabled: true
+
+app:
+  security:
+    mode: dev
+    # 未携带 X-Dev-User 请求头时默认以演示数据中的 ADMIN 身份访问
+    dev-default-user: ADMIN
+  demo-data:
+    enabled: true
+  outbox:
+    enabled: true
+    poll-interval-ms: 5000
+
+logging:
+  level:
+    org.hibernate.SQL: warn
+    com.enterprise.manager: info

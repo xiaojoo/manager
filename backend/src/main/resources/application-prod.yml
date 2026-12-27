@@ -1,0 +1,50 @@
+# 生产环境：PostgreSQL 18.7 + Keycloak 26.8.2（OIDC JWT）。
+# 通过环境变量注入连接信息与密钥，配置文件不保存明文凭据。
+spring:
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/manager}
+    driver-class-name: org.postgresql.Driver
+    username: ${DB_USERNAME:manager}
+    password: ${DB_PASSWORD:manager}
+    hikari:
+      pool-name: manager-pool
+      maximum-pool-size: 20
+      minimum-idle: 5
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    show-sql: false
+  flyway:
+    enabled: true
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          issuer-uri: ${KEYCLOAK_ISSUER_URI:http://localhost:8180/realms/manager}
+          jwk-set-uri: ${KEYCLOAK_JWK_SET_URI:http://localhost:8180/realms/manager/protocol/openid-connect/certs}
+
+server:
+  port: ${SERVER_PORT:8080}
+
+app:
+  security:
+    mode: oidc
+    allowed-origins: ${ALLOWED_ORIGINS:http://localhost:8088}
+  demo-data:
+    enabled: false
+  outbox:
+    enabled: true
+    poll-interval-ms: 5000
+    max-attempts: 5
+    batch-size: 20
+  integrations:
+    discourse:
+      enabled: ${DISCOURSE_ENABLED:false}
+      base-url: ${DISCOURSE_URL:http://discourse:3000}
+      api-username: ${DISCOURSE_API_USERNAME:system}
+      api-key: ${DISCOURSE_API_KEY:}
+      group-prefix: ${DISCOURSE_GROUP_PREFIX:project-}
+
+logging:
+  level:
+    com.enterprise.manager: info

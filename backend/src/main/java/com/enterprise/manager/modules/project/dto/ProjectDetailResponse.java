@@ -1,0 +1,21 @@
+package com.enterprise.manager.modules.project.dto;
+
+import com.enterprise.manager.modules.project.enums.ProjectRole;
+import com.enterprise.manager.modules.project.enums.ProjectStatus;
+
+import java.time.Instant;
+import java.util.List;
+
+public record ProjectDetailResponse(
+        Long id,
+        String code,
+        String name,
+        String description,
+        ProjectStatus status,
+        ProjectRole myRole,
+        boolean canManageMembers,
+        boolean canEditProject,
+        List<ProjectMemberResponse> members,
+        Instant createdAt,
+        Instant updatedAt) {
+}

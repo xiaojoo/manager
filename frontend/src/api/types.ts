@@ -1,0 +1,354 @@
+/** 与后端 DTO 对应的 TypeScript 类型（字段名与后端 record 保持一致）。 */
+
+export type PlatformRole = 'PLATFORM_ADMIN' | 'ORG_ADMIN';
+export type ProjectRole = 'PROJECT_ADMIN' | 'PROJECT_MANAGER' | 'ACCEPTOR' | 'EXECUTOR';
+export type ProjectStatus = 'ACTIVE' | 'ARCHIVED';
+export type EmployeeStatus = 'ACTIVE' | 'DISABLED';
+
+export type RequirementStatus =
+  | 'DRAFT'
+  | 'SUBMITTED'
+  | 'TRIAGE'
+  | 'OPEN'
+  | 'IN_PROGRESS'
+  | 'IN_REVIEW'
+  | 'DONE'
+  | 'REJECTED'
+  | 'ON_HOLD'
+  | 'REWORK'
+  | 'CANCELLED';
+
+export type RequirementType = 'FEATURE' | 'ENHANCEMENT' | 'DEFECT';
+export type RequirementPriority = 'LOW' | 'MEDIUM' | 'HIGH' | 'URGENT';
+
+export type RequirementAction =
+  | 'EDIT'
+  | 'SUBMIT'
+  | 'WITHDRAW'
+  | 'START_TRIAGE'
+  | 'ACCEPT_POOL'
+  | 'ASSIGN'
+  | 'REJECT'
+  | 'HOLD'
+  | 'RESUME'
+  | 'CLAIM'
+  | 'UPDATE_PROGRESS'
+  | 'SUBMIT_ACCEPTANCE'
+  | 'ACCEPT_PASS'
+  | 'ACCEPT_REWORK'
+  | 'REOPEN'
+  | 'CANCEL'
+  | 'TRANSFER'
+  | 'COMMENT'
+  | 'EDIT_EVALUATION'
+  | 'EDIT_CHECKLIST';
+
+export type AcceptanceConclusion = 'PASS' | 'REWORK';
+export type ExternalProvider =
+  | 'WECOM'
+  | 'DINGTALK'
+  | 'FEISHU'
+  | 'KEYCLOAK_UPSTREAM'
+  | 'HR'
+  | 'LDAP'
+  | 'DISCOURSE';
+export type OutboxStatus = 'PENDING' | 'SENT' | 'FAILED';
+
+export interface PageResult<T> {
+  items: T[];
+  page: number;
+  size: number;
+  total: number;
+  totalPages: number;
+}
+
+export interface DevUserOption {
+  id: number;
+  employeeNo: string;
+  name: string;
+  title: string | null;
+  departmentName: string | null;
+  platformRoles: PlatformRole[];
+}
+
+export interface AuthMeResponse {
+  employeeId: number;
+  employeeNo: string;
+  name: string;
+  title: string | null;
+  departmentName: string | null;
+  platformRoles: PlatformRole[];
+  authMode: string;
+}
+
+export interface DepartmentResponse {
+  id: number;
+  code: string;
+  name: string;
+  parentId: number | null;
+  active: boolean;
+  employeeCount: number;
+  createdAt: string;
+}
+
+export interface EmployeeResponse {
+  id: number;
+  employeeNo: string;
+  name: string;
+  email: string | null;
+  title: string | null;
+  departmentId: number | null;
+  departmentName: string | null;
+  status: EmployeeStatus;
+  platformRoles: PlatformRole[];
+  createdAt: string;
+}
+
+export interface ExternalAccountResponse {
+  id: number;
+  employeeId: number;
+  provider: ExternalProvider;
+  tenantId: string;
+  externalUserId: string;
+  displayName: string | null;
+  boundAt: string;
+}
+
+export interface ProjectResponse {
+  id: number;
+  code: string;
+  name: string;
+  description: string | null;
+  status: ProjectStatus;
+  myRole: ProjectRole | null;
+  memberCount: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ProjectMemberResponse {
+  id: number;
+  employeeId: number;
+  employeeNo: string | null;
+  name: string;
+  title: string | null;
+  role: ProjectRole;
+  active: boolean;
+  joinedAt: string;
+  leftAt: string | null;
+}
+
+export interface ProjectDetailResponse {
+  id: number;
+  code: string;
+  name: string;
+  description: string | null;
+  status: ProjectStatus;
+  myRole: ProjectRole | null;
+  canManageMembers: boolean;
+  canEditProject: boolean;
+  members: ProjectMemberResponse[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface RequirementSummaryResponse {
+  id: number;
+  projectId: number;
+  projectCode: string | null;
+  projectName: string | null;
+  title: string;
+  requirementType: RequirementType;
+  priority: RequirementPriority;
+  status: RequirementStatus;
+  requesterId: number | null;
+  requesterName: string | null;
+  businessOwnerId: number | null;
+  businessOwnerName: string | null;
+  assigneeId: number | null;
+  assigneeName: string | null;
+  dueDate: string | null;
+  overdue: boolean;
+  spentHours: number;
+  createdAt: string;
+  updatedAt: string;
+  submittedAt: string | null;
+  startedAt: string | null;
+  completedAt: string | null;
+}
+
+export interface RequirementDetailResponse extends RequirementSummaryResponse {
+  description: string | null;
+  acceptanceCriteria: string | null;
+  holdPreviousStatus: RequirementStatus | null;
+  duplicateOfId: number | null;
+  createdBy: number | null;
+  createdByName: string | null;
+  viewerActions: RequirementAction[];
+}
+
+export interface RequirementCommentResponse {
+  id: number;
+  requirementId: number;
+  authorId: number;
+  authorName: string;
+  body: string;
+  createdAt: string;
+}
+
+export interface RequirementActivityResponse {
+  id: number;
+  requirementId: number;
+  actorId: number;
+  actorName: string;
+  activityType: string;
+  fromStatus: RequirementStatus | null;
+  toStatus: RequirementStatus | null;
+  detail: string;
+  createdAt: string;
+}
+
+export interface EvaluationResponse {
+  requirementId: number;
+  businessValue: number;
+  urgency: number;
+  effortDays: number;
+  createdBy: number | null;
+  createdByName: string | null;
+  updatedAt: string;
+}
+
+export interface ChecklistItemResponse {
+  id: number;
+  requirementId: number;
+  title: string;
+  weight: number;
+  done: boolean;
+  sortOrder: number;
+}
+
+export interface AcceptanceRecordResponse {
+  id: number;
+  requirementId: number;
+  reviewerId: number;
+  reviewerName: string;
+  reviewRound: number;
+  conclusion: AcceptanceConclusion;
+  qualityScore: number;
+  completionPercent: number;
+  commentText: string | null;
+  createdAt: string;
+}
+
+export interface FeedbackResponse {
+  id: number;
+  requirementId: number;
+  requesterId: number;
+  requesterName: string;
+  satisfactionScore: number;
+  timelinessScore: number;
+  commentText: string | null;
+  createdAt: string;
+}
+
+export interface EvaluationBundleResponse {
+  requirementId: number;
+  evaluation: EvaluationResponse | null;
+  checklist: ChecklistItemResponse[];
+  totalWeight: number;
+  doneWeight: number;
+  completionPercent: number;
+  acceptanceRecords: AcceptanceRecordResponse[];
+  feedback: FeedbackResponse | null;
+  canEditEvaluation: boolean;
+  canEditChecklist: boolean;
+  canAccept: boolean;
+  canSubmitFeedback: boolean;
+}
+
+export interface NotificationResponse {
+  id: number;
+  recipientId: number;
+  notificationType: string;
+  title: string;
+  body: string | null;
+  link: string | null;
+  readAt: string | null;
+  sentAt: string | null;
+  createdAt: string;
+}
+
+export interface OutboxEventResponse {
+  id: number;
+  aggregateType: string;
+  aggregateId: number;
+  eventType: string;
+  payload: string;
+  status: OutboxStatus;
+  attempts: number;
+  availableAt: string;
+  processedAt: string | null;
+  lastError: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AuditLogResponse {
+  id: number;
+  actorId: number | null;
+  actorName: string | null;
+  action: string;
+  resourceType: string;
+  resourceId: number | null;
+  projectId: number | null;
+  summary: string;
+  beforeData: string | null;
+  afterData: string | null;
+  reason: string | null;
+  occurredAt: string;
+}
+
+export interface DailyPoint {
+  date: string;
+  created: number;
+  completed: number;
+}
+
+export interface ProjectOverview {
+  id: number;
+  code: string;
+  name: string;
+  status: ProjectStatus;
+  total: number;
+  done: number;
+  inProgress: number;
+  open: number;
+  overdue: number;
+}
+
+export interface WorkloadItem {
+  employeeId: number;
+  employeeNo: string;
+  name: string;
+  title: string | null;
+  activeCount: number;
+}
+
+export interface DashboardOverviewResponse {
+  generatedAt: string;
+  days: number;
+  from: string;
+  to: string;
+  projectCount: number;
+  total: number;
+  open: number;
+  done: number;
+  completedInPeriod: number;
+  overdue: number;
+  completionRate: number;
+  byStatus: Partial<Record<RequirementStatus, number>>;
+  byPriority: Partial<Record<RequirementPriority, number>>;
+  throughput: DailyPoint[];
+  projects: ProjectOverview[];
+  workload: WorkloadItem[];
+}
