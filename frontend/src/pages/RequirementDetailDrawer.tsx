@@ -883,12 +883,22 @@ export default function RequirementDetailDrawer({ open, requirementId, onClose, 
                         <TextArea
                           rows={3}
                           maxLength={2000}
-                          showCount
                           value={commentText}
                           onChange={(e) => setCommentText(e.target.value)}
                           placeholder="写下你的评论或补充说明…"
                         />
-                        <div style={{ marginTop: 8, textAlign: 'right' }}>
+                        <div
+                          style={{
+                            marginTop: 8,
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'flex-end',
+                            gap: 10,
+                          }}
+                        >
+                          <span className="muted" style={{ fontSize: 12, lineHeight: 1 }}>
+                            {commentText.length} / 2000
+                          </span>
                           <Button type="primary" loading={submittingComment} disabled={!commentText.trim()} onClick={() => void submitComment()}>
                             发布评论
                           </Button>
