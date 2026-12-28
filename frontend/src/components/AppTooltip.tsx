@@ -19,7 +19,7 @@ interface TooltipCoords {
 const SHOW_DELAY = 90;
 const GAP = 9;
 const MARGIN = 8;
-const MAX_WIDTH = 280;
+const MAX_WIDTH = 300;
 
 function findCandidate(
   target: EventTarget | null,
