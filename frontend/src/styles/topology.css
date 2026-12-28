@@ -113,7 +113,7 @@
   .region .rname{position:absolute;top:13px;left:44px;font-size:13px;font-weight:700;color:#324a60;letter-spacing:.01em}
   .region .rsub{position:absolute;top:32px;left:44px;font-size:9.5px;font-weight:500;color:#8298ac}
 
-  .tcard{position:absolute;display:flex;align-items:center;gap:10px;background:rgba(255,255,255,.94);border:.5px solid rgba(255,255,255,.6);border-radius: 9px;box-shadow:0 8px 22px rgba(61,101,140,.11),inset 0 1px 0 rgba(255,255,255,.55);padding:12px 13px;cursor:pointer;transition:transform .16s ease,box-shadow .16s ease;z-index:4}
+  .tcard{position:absolute;display:flex;align-items:center;gap:10px;background:rgba(255,255,255,.94);border:.5px solid rgba(255,255,255,.6);border-radius: 9px;box-shadow:0 8px 22px rgba(61,101,140,.11),inset 0 1px 0 rgba(255,255,255,.55);padding:12px 13px;cursor:pointer;transition:box-shadow .16s ease;z-index:4}
   .tcard .plus{width:26px;height:26px;border-radius: 6px;background:var(--blue);color:#fff;display:grid;place-items:center;font-size:14px;font-weight:600;flex:none;box-shadow:0 4px 10px rgba(47,111,237,.35)}
   .tcard.green .plus{background:var(--green);box-shadow:0 4px 10px rgba(34,192,122,.35)}
   .tcard .body{min-width:0;flex:1}
@@ -135,6 +135,7 @@
   .shield .glow{position:absolute;inset:-30px;background:radial-gradient(circle,rgba(47,111,237,.18),transparent 65%);pointer-events:none}
 
   .wires{position:absolute;inset:0;width:1300px;height:560px;overflow:visible;z-index:2}
+  .wires.labels{z-index:6}
   .wire{fill:none;stroke:#9db8cf;stroke-width:1.3;stroke-dasharray:4 6;animation:dash 1.4s linear infinite}
   .wire.blue{stroke:#5f8fe8}
   .wire.thin{stroke-width:1.1;opacity:.8}
@@ -345,17 +346,16 @@
   /* ---- workflow topology additions ---- */
   :scope{position:fixed;inset:0;z-index:20}
   .tcard{text-align:left}
-  .tcard:hover{transform:translateY(-2px);box-shadow:0 12px 28px rgba(61,101,140,.18)}
-  .tcard:active{transform:translateY(0)}
+  .tcard:hover{box-shadow:0 12px 28px rgba(61,101,140,.18)}
   .tcard.pending{background:rgba(255,255,255,.72);border:.5px dashed #d5e1ed;box-shadow:0 6px 16px rgba(61,101,140,.08)}
   .tcard.pending .plus{background:#b7c7d6;box-shadow:0 4px 10px rgba(120,150,180,.2)}
   .tcard.pending .tt{color:#5f768c}
   .tcard.warn .plus{background:var(--amber);box-shadow:0 4px 10px rgba(245,161,61,.35)}
   .tcard.pink .plus{background:var(--pink);box-shadow:0 4px 10px rgba(236,90,138,.35)}
   .tcard.green .plus{background:var(--green);box-shadow:0 4px 10px rgba(34,192,122,.35)}
-  .tcard .mini{display:inline-flex;align-items:center;gap:2px;height:20px;padding:0 7px;border-radius:99px;background:#eef5ff;border:.5px solid rgba(215,229,255,.8);color:#2f6fed;font-size:9.5px;font-weight:650;letter-spacing:.02em;cursor:pointer;transition:.15s;line-height:1}
+  .tcard .mini{display:inline-flex;align-items:center;gap:2px;height:20px;padding:0 7px;border-radius:6px;background:#eef5ff;border:.5px solid rgba(215,229,255,.8);color:#2f6fed;font-size:9.5px;font-weight:650;letter-spacing:.02em;cursor:pointer;transition:background .15s,color .15s,border-color .15s;line-height:1}
   .tcard .mini:hover{background:#2f6fed;color:#fff;border-color:#2f6fed}
-  .tcard .mini .anticon{font-size:9px}
+  .tcard .mini-chev{width:9px;height:9px;display:block;flex:none;margin-left:1px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
   .tcard.sm.has-drill .body{padding-right:0}
   .tcard.sm .mini{top:7px;right:7px;height:18px;padding:0 6px;font-size:9px}
   .tcard.railed.has-drill .body{padding-right:60px}

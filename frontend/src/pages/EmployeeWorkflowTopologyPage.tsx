@@ -19,7 +19,6 @@ import {
   PlusOutlined,
   ProjectOutlined,
   ReloadOutlined,
-  RightOutlined,
   SearchOutlined,
   SunOutlined,
   TeamOutlined,
@@ -1386,7 +1385,10 @@ export default function EmployeeWorkflowTopologyPage() {
                                 doDrill(card.drill!);
                               }}
                             >
-                              下钻 <span className="topology-icon"><RightOutlined /></span>
+                              下钻
+                              <svg className="mini-chev" viewBox="0 0 12 12" aria-hidden="true">
+                                <path d="M4.4 2.6 7.9 6l-3.5 3.4" />
+                              </svg>
                             </button>
                           )}
                         </div>
@@ -1397,15 +1399,17 @@ export default function EmployeeWorkflowTopologyPage() {
                       {model.wires.map((wire, index) => (
                         <path key={index} className={`wire${wire.blue ? ' blue' : ''}${wire.thin ? ' thin' : ''}`} d={wire.d} />
                       ))}
-                      {model.labels.map((label) => (
-                        <text key={label.text} className={`wlabel${label.blue ? ' b' : ''}`} x={label.x} y={label.y}>
-                          {label.text}
-                        </text>
-                      ))}
                       {model.dots.map((path, index) => (
                         <circle key={path} className="wdot" r="2.6" fill={index === 0 ? '#2f6fed' : '#5f8fe8'}>
                           <animateMotion dur={index === 0 ? '3.6s' : '4.4s'} repeatCount="indefinite" path={path} />
                         </circle>
+                      ))}
+                    </svg>
+                    <svg className="wires labels" viewBox="0 0 1300 560" aria-hidden="true">
+                      {model.labels.map((label) => (
+                        <text key={label.text} className={`wlabel${label.blue ? ' b' : ''}`} x={label.x} y={label.y}>
+                          {label.text}
+                        </text>
                       ))}
                     </svg>
 
