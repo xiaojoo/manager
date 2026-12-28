@@ -145,9 +145,18 @@
   .shield-line{stroke:#7fa4e6;stroke-width:1.3;stroke-dasharray:3 5;animation:dash 1.6s linear infinite;fill:none}
 
   .minimap{position:absolute;left:9px;bottom:14px;width:128px;border-radius: 9px;background:rgba(255,255,255,.78);border:0;box-shadow:0 8px 22px rgba(61,101,140,.12);padding:10px;z-index:12;backdrop-filter:blur(8px)}
-  .minimap .mm{height:64px;border-radius: 5px;background:rgba(233,241,248,.8);position:relative;overflow:hidden}
-  .minimap .mm i{position:absolute;background:#9dbdea;border-radius:2px;opacity:.85}
-  .minimap .vp{position:absolute;border:0;border-radius:3px;background:rgba(47,111,237,.05)}
+  .minimap .mm{height:68px;border-radius: 5px;background:rgba(233,241,248,.85);position:relative;overflow:hidden;padding:7px 8px;display:flex;align-items:center;justify-content:center}
+  .minimap .mm-stage{position:relative;width:100%;aspect-ratio:1300/560;max-height:100%}
+  .minimap .mreg{position:absolute;background:rgba(157,189,234,.36);border-radius:1.5px}
+  .minimap .mcard{position:absolute;background:rgba(111,157,230,.86);border-radius:1.5px;transition:opacity .15s ease}
+  .minimap .mcard.green{background:#6fd3a2}
+  .minimap .mcard.warn{background:#f2b667}
+  .minimap .mcard.pink{background:#eb86a6}
+  .minimap .mcard.pending{background:#c3d2e1}
+  .minimap .mcard.dim{opacity:.24}
+  .minimap .mcard.sel{outline:.5px solid rgba(47,111,237,.6);outline-offset:.5px}
+  .minimap .mshield{position:absolute;width:5px;height:5px;border-radius:50%;background:#2f6fed;transform:translate(-50%,-50%);box-shadow:0 0 0 1.5px rgba(47,111,237,.16)}
+  .minimap .vp{position:absolute;border:0;border-radius:2px;background:rgba(47,111,237,.10);pointer-events:none;transition:left .08s linear,top .08s linear,width .08s linear,height .08s linear}
   .minimap .zrow{display:flex;align-items:center;justify-content:space-between;margin-top:7px;font-size:9.5px;color:var(--ink3)}
   .minimap .zrow button{width:16px;height:16px;display:grid;place-items:center;border-radius:4px;color:var(--ink3)}
   .canvas-note{position:absolute;right:16px;bottom:16px;font-size:9px;color:#a0b3c4;z-index:11;display:flex;align-items:center;gap:6px}

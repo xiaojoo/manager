@@ -427,14 +427,15 @@ export default function EmployeeWorkflowTopologyPage() {
     const widthPct = clamp((viewW / STAGE_WIDTH) * 100, 4, 100);
     const heightPct = clamp((viewH / STAGE_HEIGHT) * 100, 4, 100);
     const centerX = STAGE_WIDTH / 2 - offset.x / zoom;
-    const centerY = STAGE_HEIGHT / 2 - offset.y / zoom;
+    const centerY = STAGE_HEIGHT / 2 - (offset.y + (drill ? DRILL_SHIFT : 0)) / zoom;
     const leftPct = clamp(((centerX - viewW / 2) / STAGE_WIDTH) * 100, 0, 100 - widthPct);
     const topPct = clamp(((centerY - viewH / 2) / STAGE_HEIGHT) * 100, 0, 100 - heightPct);
     return { left: leftPct, top: topPct, width: widthPct, height: heightPct };
-  }, [canvasSize, zoom, offset]);
+  }, [canvasSize, zoom, offset, drill]);
 
   const onMinimapClick = (event: React.MouseEvent<HTMLDivElement>) => {
-    const rect = event.currentTarget.getBoundingClientRect();
+    const stage = event.currentTarget.querySelector('.mm-stage') as HTMLElement | null;
+    const rect = (stage ?? event.currentTarget).getBoundingClientRect();
     const px = clamp((event.clientX - rect.left) / rect.width, 0, 1);
     const py = clamp((event.clientY - rect.top) / rect.height, 0, 1);
     setOffset({
@@ -1437,21 +1438,55 @@ export default function EmployeeWorkflowTopologyPage() {
 
               <div className="minimap" onClick={(event) => event.stopPropagation()}>
                 <div className="mm" title="点击定位视口" onClick={onMinimapClick}>
-                  {(model?.regions ?? []).map((region) => (
-                    <i
-                      key={region.zone}
-                      style={{
-                        left: `${(region.left / STAGE_WIDTH) * 100}%`,
-                        top: `${(region.top / STAGE_HEIGHT) * 100}%`,
-                        width: `${(region.width / STAGE_WIDTH) * 100}%`,
-                        height: `${(region.height / STAGE_HEIGHT) * 100}%`,
-                      }}
+                  <div className="mm-stage">
+                    {(model?.regions ?? []).map((region) => (
+                      <i
+                        key={region.zone}
+                        className="mreg"
+                        style={{
+                          left: `${(region.left / STAGE_WIDTH) * 100}%`,
+                          top: `${(region.top / STAGE_HEIGHT) * 100}%`,
+                          width: `${(region.width / STAGE_WIDTH) * 100}%`,
+                          height: `${(region.height / STAGE_HEIGHT) * 100}%`,
+                        }}
+                      />
+                    ))}
+                    {(model?.cards ?? []).map((card) => {
+                      const { left, top, width, height } = card.style;
+                      if (typeof left !== 'number' || typeof top !== 'number' || typeof width !== 'number' || typeof height !== 'number') return null;
+                      const cls = [
+                        'mcard',
+                        card.tone ?? '',
+                        dimCard(card) ? 'dim' : '',
+                        activeCard === card.id ? 'sel' : '',
+                      ].filter(Boolean).join(' ');
+                      return (
+                        <b
+                          key={card.id}
+                          className={cls}
+                          style={{
+                            left: `${(left / STAGE_WIDTH) * 100}%`,
+                            top: `${(top / STAGE_HEIGHT) * 100}%`,
+                            width: `${(width / STAGE_WIDTH) * 100}%`,
+                            height: `${(height / STAGE_HEIGHT) * 100}%`,
+                          }}
+                        />
+                      );
+                    })}
+                    {model?.shield && (
+                      <span
+                        className="mshield"
+                        style={{
+                          left: `${((model.shield.left + 27) / STAGE_WIDTH) * 100}%`,
+                          top: `${((model.shield.top + 27) / STAGE_HEIGHT) * 100}%`,
+                        }}
+                      />
+                    )}
+                    <span
+                      className="vp"
+                      style={{ left: `${viewport.left}%`, top: `${viewport.top}%`, width: `${viewport.width}%`, height: `${viewport.height}%` }}
                     />
-                  ))}
-                  <span
-                    className="vp"
-                    style={{ left: `${viewport.left}%`, top: `${viewport.top}%`, width: `${viewport.width}%`, height: `${viewport.height}%` }}
-                  />
+                  </div>
                 </div>
                 <div className="zrow">
                   <button type="button" aria-label="缩小" onClick={() => zoomBy(0.9)}>−</button>
