@@ -178,6 +178,16 @@ export default function RequirementsPage() {
     }
   };
 
+  // 点击通知导航到 /requirements?open=id 时，页面可能已挂载在当前路由，需同步打开对应需求详情
+  const openParam = searchParams.get('open');
+  useEffect(() => {
+    if (!openParam) return;
+    const nextId = Number(openParam);
+    if (Number.isFinite(nextId) && nextId > 0) {
+      setDetailId(nextId);
+    }
+  }, [openParam]);
+
   const openCreate = () => {
     setCreateOpen(true);
   };

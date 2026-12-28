@@ -428,7 +428,31 @@ async function main() {
     ok('列表中可检索到新需求且状态为「已完成」');
   });
 
-  // ------------------------------------------------------------------ 8. 项目列表、编辑与文档
+  // ------------------------------------------------------------------ 8. 页头通知跳转需求
+  await step('点击页头通知进入对应需求并打开详情操作', async () => {
+    const bell = page.getByRole('button', { name: '通知', exact: true }).first();
+    await bell.waitFor({ state: 'visible', timeout: 8000 });
+    await bell.click();
+    const pop = page.locator('.ant-popover:not(.ant-popover-hidden)').filter({ hasText: '的通知' }).last();
+    await pop.waitFor({ state: 'visible', timeout: 5000 });
+    const notifItem = pop.locator('.notif-item').first();
+    await notifItem.waitFor({ state: 'visible', timeout: 8000 });
+    await expectText(notifItem, '需求');
+    await notifItem.click();
+    await page.waitForFunction(() => new URL(window.location.href).searchParams.get('open'), null, { timeout: 8000 });
+    const openedDrawer = drawer();
+    await openedDrawer.waitFor({ state: 'visible', timeout: 8000 });
+    await expectText(openedDrawer, '提出人');
+    await openedDrawer.getByRole('tab', { name: '评论' }).click();
+    await openedDrawer.getByPlaceholder('写下你的评论或补充说明…').waitFor({ state: 'visible', timeout: 5000 });
+    await openedDrawer.getByRole('tab', { name: '详情' }).click();
+    await expectText(openedDrawer, '提出人');
+    await shot('04-notification-open-requirement.png');
+    await closeDrawer();
+    ok('点击页头通知跳转到对应需求并打开详情抽屉，可切换页签进行操作');
+  });
+
+  // ------------------------------------------------------------------ 9. 项目列表、编辑与文档
   await step('项目列表分页、编辑项目信息与项目文档上传', async () => {
     await page.goto(`${BASE}/projects`, { waitUntil: 'networkidle' });
     await page.locator('.ant-table-tbody tr.ant-table-row').first().waitFor({ state: 'visible', timeout: 10000 });
