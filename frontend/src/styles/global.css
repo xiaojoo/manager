@@ -365,6 +365,15 @@ body {
   margin-inline-start: 12px;
 }
 
+/* 下拉选项保持 32px 行高不变，用透明边框裁剪背景形成上下 4px 间隙 */
+.ant-select-dropdown .ant-select-item-option {
+  height: 32px;
+  border-top: 2px solid transparent;
+  border-bottom: 2px solid transparent;
+  border-radius: 6px;
+  background-clip: padding-box;
+}
+
 .pre-block {
   white-space: pre-wrap;
   word-break: break-word;
