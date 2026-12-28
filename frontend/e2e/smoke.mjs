@@ -159,12 +159,27 @@ async function main() {
     await page.getByRole('button', { name: /新建需求/ }).click();
     const modal = visibleModal('新建需求');
     await modal.waitFor({ state: 'visible' });
+    await page.waitForTimeout(350);
 
     await pickSelect(modal, '所属项目', '企业门户重构（PORTAL）');
     await fillInput(modal, '需求标题', title);
     await fillInput(modal, '需求描述', '补充键盘导航与读屏支持，覆盖登录页与首页核心路径。');
     await pickSelect(modal, '需求类型', '优化');
-    await pickSelect(modal, '优先级', '高');
+    await formItem(modal, '优先级').locator('.ant-select').click();
+    const highOption = page
+      .locator('.ant-select-dropdown:not(.ant-select-dropdown-hidden) .ant-select-item-option')
+      .filter({ hasText: '高' })
+      .first();
+    await highOption.waitFor({ state: 'visible', timeout: 8000 });
+    await highOption.hover();
+    await page.waitForTimeout(350);
+    if ((await page.locator('.app-tooltip').count()) !== 0) {
+      throw new Error('下拉框选项不应显示气泡');
+    }
+    if ((await highOption.getAttribute('title')) !== null) {
+      throw new Error('下拉框选项的 title 未清理，仍可能出现原生气泡');
+    }
+    await highOption.click();
     await pickSelect(modal, '业务负责人', '李娜');
     await fillInput(modal, '验收标准', '1. 键盘可完成全部登录操作；2. axe 扫描无严重问题。');
     await modal.locator('input[type="file"]').setInputFiles({
@@ -528,9 +543,17 @@ async function main() {
       || a.x + a.width <= b.x + 0.5 || a.x >= b.x + b.width - 0.5);
     if (await tip.count() !== 0 || await guide.count() !== 0) throw new Error('初始不应显示需求吞吐气泡与虚线');
 
-    const bar1224 = chart.locator('.bars .cb[data-date="12/24"]');
+    const mmdd = (offset) => {
+      const d = new Date();
+      d.setDate(d.getDate() + offset);
+      return `${String(d.getMonth() + 1).padStart(2, '0')}/${String(d.getDate()).padStart(2, '0')}`;
+    };
+    const d4 = mmdd(-4);
+    const d1 = mmdd(-1);
+    const d8 = mmdd(-8);
+    const bar1224 = chart.locator(`.bars .cb[data-date="${d4}"]`);
     await bar1224.locator('.sg.m').hover();
-    await expectText(tip, '12/24 · 高优');
+    await expectText(tip, `${d4} · 高优`);
     await expectText(tip.locator('.big b'), '1');
     await expectText(tip, '占当日 33%');
     await page.waitForTimeout(220);
@@ -558,9 +581,9 @@ async function main() {
     }
     await shot('10c-workflow-throughput-tip.png');
 
-    const bar1227 = chart.locator('.bars .cb[data-date="12/27"]');
+    const bar1227 = chart.locator(`.bars .cb[data-date="${d1}"]`);
     await bar1227.locator('.sg.l').hover();
-    await expectText(tip, '12/27 · 常规');
+    await expectText(tip, `${d1} · 常规`);
     await expectText(tip.locator('.big b'), '1');
     await expectText(tip, '占当日 50%');
     tb = await tip.boundingBox();
@@ -572,13 +595,13 @@ async function main() {
     }
 
     await bar1227.locator('.sg.m').hover();
-    await expectText(tip, '12/27 · 高优');
+    await expectText(tip, `${d1} · 高优`);
     await expectText(tip.locator('.big b'), '1');
     await expectText(tip, '占当日 50%');
 
-    const bar1220 = chart.locator('.bars .cb[data-date="12/20"]');
+    const bar1220 = chart.locator(`.bars .cb[data-date="${d8}"]`);
     await bar1220.locator('.sg.h').hover();
-    await expectText(tip, '12/20 · 紧急');
+    await expectText(tip, `${d8} · 紧急`);
     await expectText(tip.locator('.big b'), '1');
     await expectText(tip, '占当日 100%');
     tb = await tip.boundingBox();
