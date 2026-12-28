@@ -155,6 +155,17 @@ async function main() {
     await page.goto(`${BASE}/requirements`, { waitUntil: 'networkidle' });
     await page.locator('.ant-table-tbody tr.ant-table-row').first().waitFor({ state: 'visible' });
     ok('需求列表加载完成');
+    const userSelect = page.locator('.user-chip .ant-select');
+    await userSelect.hover();
+    await page.waitForTimeout(250);
+    if ((await page.locator('.app-tooltip').count()) !== 0) {
+      throw new Error('顶部员工下拉输入框不应显示 hover 气泡');
+    }
+    const userSelectTitle = await userSelect.locator('.ant-select-content').getAttribute('title');
+    if (userSelectTitle !== null) {
+      throw new Error('顶部员工下拉输入框的 title 未清理，仍可能出现原生气泡');
+    }
+    ok('顶部员工下拉输入框无 hover 气泡');
 
     await page.getByRole('button', { name: /新建需求/ }).click();
     const modal = visibleModal('新建需求');
@@ -840,3 +851,4 @@ if (issues.length > 0) {
   console.log('控制台与网络：无报错、无告警');
 }
 process.exit(failed ? 1 : issues.length > 0 ? 2 : 0);
+

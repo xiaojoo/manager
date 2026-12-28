@@ -26,6 +26,12 @@ function findCandidate(
 ): { el: HTMLElement; text: string; native: boolean } | null {
   if (!(target instanceof Element)) return null;
   if (target.closest('.app-tooltip')) return null;
+  // 下拉选择框输入区域不显示任何悬停气泡，同时清理选项/当前值自带的 title 防止原生气泡
+  const selectEl = target.closest<HTMLElement>('.ant-select');
+  if (selectEl) {
+    selectEl.querySelectorAll<HTMLElement>('[title]').forEach((el) => el.removeAttribute('title'));
+    return null;
+  }
   // 下拉框选项自带的 title 仅用于文本溢出提示，不显示任何气泡（同时移除 title 防止浏览器原生提示）
   if (target.closest('.ant-select-dropdown')) {
     target.closest<HTMLElement>('[title]')?.removeAttribute('title');
