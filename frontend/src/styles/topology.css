@@ -80,7 +80,7 @@
 
   /* ================= body ================= */
   .bodyrow{flex:1;min-height:0;display:flex;padding:10px 18px 14px;gap:6px}
-  .rail{position:fixed;left:28px;top:50%;transform:translateY(-50%);display:flex;flex-direction:column;align-items:center;gap:10px;z-index:40}
+  .rail{position:fixed;left:28px;top:auto;bottom:470px;display:flex;flex-direction:column;align-items:center;gap:10px;z-index:40}
   .rail .rbtn{width:36px;height:36px;border-radius: 8px;display:grid;place-items:center;background:rgba(255,255,255,.85);border:.5px solid rgba(255,255,255,.6);color:#5a7086;box-shadow:0 4px 12px rgba(61,101,140,.10);transition:.15s;position:relative}
   .rail .rbtn.active{background:#14181c;color:#fff;border-color:#14181c;box-shadow:0 8px 18px rgba(20,24,28,.22)}
   .rail .rbtn .dot{position:absolute;top:7px;right:8px;width:5px;height:5px;border-radius:50%;background:var(--blue)}
@@ -144,10 +144,10 @@
   .wdot{filter:drop-shadow(0 0 4px rgba(47,111,237,.45))}
   .shield-line{stroke:#7fa4e6;stroke-width:1.3;stroke-dasharray:3 5;animation:dash 1.6s linear infinite;fill:none}
 
-  .minimap{position:absolute;left:84px;bottom:14px;width:128px;border-radius: 9px;background:rgba(255,255,255,.78);border:.5px solid rgba(255,255,255,.6);box-shadow:0 8px 22px rgba(61,101,140,.12);padding:10px;z-index:12;backdrop-filter:blur(8px)}
+  .minimap{position:absolute;left:9px;bottom:14px;width:128px;border-radius: 9px;background:rgba(255,255,255,.78);border:0;box-shadow:0 8px 22px rgba(61,101,140,.12);padding:10px;z-index:12;backdrop-filter:blur(8px)}
   .minimap .mm{height:64px;border-radius: 5px;background:rgba(233,241,248,.8);position:relative;overflow:hidden}
   .minimap .mm i{position:absolute;background:#9dbdea;border-radius:2px;opacity:.85}
-  .minimap .vp{position:absolute;border:1.5px solid var(--blue);border-radius:3px;background:rgba(47,111,237,.07)}
+  .minimap .vp{position:absolute;border:0;border-radius:3px;background:rgba(47,111,237,.05)}
   .minimap .zrow{display:flex;align-items:center;justify-content:space-between;margin-top:7px;font-size:9.5px;color:var(--ink3)}
   .minimap .zrow button{width:16px;height:16px;display:grid;place-items:center;border-radius:4px;color:var(--ink3)}
   .canvas-note{position:absolute;right:16px;bottom:16px;font-size:9px;color:#a0b3c4;z-index:11;display:flex;align-items:center;gap:6px}
@@ -477,6 +477,12 @@
   .timehint i{width:5px;height:5px;border-radius:50%;background:var(--amber);display:inline-block;flex:none}
   .bars .cb{transition:opacity .15s ease}
   .bars .cb.off{opacity:.25;pointer-events:none}
+
+  /* short viewports: fall back to centered rail and offset minimap to avoid overlap */
+  @media (max-height:950px){
+    .rail{top:50%;bottom:auto;transform:translateY(-50%)}
+    .minimap{left:84px}
+  }
 
 }
 
