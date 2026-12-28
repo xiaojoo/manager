@@ -746,17 +746,31 @@ async function main() {
     ok('拓扑页通知铃铛点击弹出系统通知下拉列表');
   });
 
-  await step('张伟：拓扑页头像圆角与人员信息弹层', async () => {
+  await step('张伟：拓扑页品牌居中、头像圆角与人员信息弹层', async () => {
     const avatar = page.locator('.profilewrap .avatar');
     await avatar.waitFor({ state: 'visible', timeout: 8000 });
-    const radius = await page.evaluate(() => {
+    const layout = await page.evaluate(() => {
       const av = document.querySelector('.profilewrap .avatar');
       const btn = document.querySelector('.topbar .blackbtn');
-      if (!av || !btn) return null;
-      return { avatar: getComputedStyle(av).borderRadius, button: getComputedStyle(btn).borderRadius };
+      const brand = document.querySelector('.topbar .brand');
+      const chip = document.querySelector('.topbar .hchip');
+      const centerY = (el) => {
+        const r = el.getBoundingClientRect();
+        return r.top + r.height / 2;
+      };
+      if (!av || !btn || !brand || !chip) return null;
+      return {
+        avatar: getComputedStyle(av).borderRadius,
+        button: getComputedStyle(btn).borderRadius,
+        brandY: centerY(brand),
+        chipY: centerY(chip),
+      };
     });
-    if (!radius || radius.avatar !== radius.button) {
-      throw new Error(`头像圆角应与左侧按钮一致：${JSON.stringify(radius)}`);
+    if (!layout || layout.avatar !== layout.button) {
+      throw new Error(`头像圆角应与左侧按钮一致：${JSON.stringify(layout)}`);
+    }
+    if (Math.abs(layout.brandY - layout.chipY) > 1) {
+      throw new Error(`左侧品牌应与右侧内容垂直居中：${JSON.stringify(layout)}`);
     }
     await avatar.click();
     const profilePop = page.locator('.profile-pop.open');
@@ -767,7 +781,7 @@ async function main() {
     await shot('12-topology-profile.png');
     await page.keyboard.press('Escape');
     await profilePop.waitFor({ state: 'hidden', timeout: 5000 });
-    ok('头像圆角与左侧按钮一致，点击弹出人员信息');
+    ok('左侧品牌与右侧内容垂直居中，头像圆角与左侧按钮一致，点击弹出人员信息');
   });
 }
 
