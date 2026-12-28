@@ -356,6 +356,15 @@ body {
   margin-top: 0;
 }
 
+.ant-drawer .ant-drawer-header-title {
+  flex-direction: row-reverse;
+}
+
+.ant-drawer .ant-drawer-header-title .ant-drawer-close {
+  margin-inline-end: 0;
+  margin-inline-start: 12px;
+}
+
 .pre-block {
   white-space: pre-wrap;
   word-break: break-word;
