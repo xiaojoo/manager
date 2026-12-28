@@ -150,7 +150,6 @@
   .minimap .vp{position:absolute;border:1.5px solid var(--blue);border-radius:3px;background:rgba(47,111,237,.07)}
   .minimap .zrow{display:flex;align-items:center;justify-content:space-between;margin-top:7px;font-size:9.5px;color:var(--ink3)}
   .minimap .zrow button{width:16px;height:16px;display:grid;place-items:center;border-radius:4px;color:var(--ink3)}
-  .hint{position:absolute;bottom:16px;left:50%;transform:translateX(-50%);font-size:9.5px;color:#8ba0b3;background:rgba(255,255,255,.62);border:.5px solid rgba(255,255,255,.55);border-radius:99px;padding:5px 12px;z-index:11;white-space:nowrap;backdrop-filter:blur(6px)}
   .canvas-note{position:absolute;right:16px;bottom:16px;font-size:9px;color:#a0b3c4;z-index:11;display:flex;align-items:center;gap:6px}
   .canvas-note i{width:5px;height:5px;border-radius:50%;background:var(--green);display:inline-block;box-shadow:0 0 0 3px rgba(34,192,122,.15)}
 

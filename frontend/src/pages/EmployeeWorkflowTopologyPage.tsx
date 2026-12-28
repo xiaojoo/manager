@@ -397,7 +397,7 @@ export default function EmployeeWorkflowTopologyPage() {
   const onCanvasPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
     if (event.button !== 0) return;
     const el = event.target as HTMLElement;
-    if (el.closest('button, a, input, .tcard, .shield, .searchdock, .minimap, .hint, .canvas-note, .drillbar, .rail, .dockwrap, .toasts')) {
+    if (el.closest('button, a, input, .tcard, .shield, .searchdock, .minimap, .canvas-note, .drillbar, .rail, .dockwrap, .toasts')) {
       return;
     }
     dragRef.current = { x: event.clientX, y: event.clientY, ox: offset.x, oy: offset.y };
@@ -1460,9 +1460,6 @@ export default function EmployeeWorkflowTopologyPage() {
                 </div>
               </div>
 
-              {!drill && (
-                <div className="hint">拖拽平移 · 滚轮缩放 · 点击节点查看详情 · 点「下钻」看更细一级 · 时间轴可点击或拖动筛选</div>
-              )}
               <div className="canvas-note">
                 <i />
                 <span>实时同步 · {syncAt ? dayjs(syncAt).format('HH:mm:ss') : '刚刚'}</span>
