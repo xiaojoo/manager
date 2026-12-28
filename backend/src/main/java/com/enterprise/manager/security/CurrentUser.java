@@ -17,7 +17,7 @@ public record CurrentUser(Long employeeId, String employeeNo, String name, Set<P
         return platformRoles.contains(PlatformRole.ORG_ADMIN);
     }
 
-    /** 平台管理员或组织管理员（治理视角：只读全局项目/需求与报表）。 */
+    /** 平台管理员或组织管理员（治理视角：只读全局需求与报表，可维护项目基本信息）。 */
     public boolean isGovernanceAdmin() {
         return isPlatformAdmin() || isOrgAdmin();
     }

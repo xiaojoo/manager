@@ -61,6 +61,10 @@ public class Attachment extends BaseEntity {
         this.sizeBytes = sizeBytes;
     }
 
+    public void bindToProject(Long projectId) {
+        this.projectId = projectId;
+    }
+
     public void bindToRequirement(Long requirementId, Long projectId) {
         this.requirementId = requirementId;
         this.projectId = projectId;

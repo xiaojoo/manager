@@ -32,6 +32,13 @@ function findCandidate(
     selectEl.querySelectorAll<HTMLElement>('[title]').forEach((el) => el.removeAttribute('title'));
     return null;
   }
+  // 表单标题（含必填星号）不显示任何悬停气泡，同时清理 AntD 动态生成的 title
+  const formLabel = target.closest<HTMLElement>('.ant-form-item-label');
+  if (formLabel) {
+    formLabel.querySelectorAll<HTMLElement>('[title]').forEach((el) => el.removeAttribute('title'));
+    formLabel.removeAttribute('title');
+    return null;
+  }
   // 下拉框选项自带的 title 仅用于文本溢出提示，不显示任何气泡（同时移除 title 防止浏览器原生提示）
   if (target.closest('.ant-select-dropdown')) {
     target.closest<HTMLElement>('[title]')?.removeAttribute('title');

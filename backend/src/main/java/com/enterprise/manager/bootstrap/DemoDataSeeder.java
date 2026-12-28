@@ -169,7 +169,7 @@ public class DemoDataSeeder implements ApplicationRunner {
 
         // ---------------------------------------------------------------- 项目与成员
         ProjectDetailResponse portal = projectService.create(new CreateProjectRequest("PORTAL", "企业门户重构",
-                "统一门户与登录体验，覆盖移动端适配、性能优化与无障碍改造", zhangwei.id()), admin);
+                "统一门户与登录体验，覆盖移动端适配、性能优化与无障碍改造", zhangwei.id(), List.of()), admin);
         projectMemberService.add(portal.id(), new AddMemberRequest(lina.id(), ProjectRole.PROJECT_MANAGER), cu(zhangwei));
         projectMemberService.add(portal.id(), new AddMemberRequest(wangqiang.id(), ProjectRole.EXECUTOR), cu(zhangwei));
         projectMemberService.add(portal.id(), new AddMemberRequest(zhaomin.id(), ProjectRole.EXECUTOR), cu(zhangwei));
@@ -177,7 +177,7 @@ public class DemoDataSeeder implements ApplicationRunner {
         projectMemberService.add(portal.id(), new AddMemberRequest(liuyang.id(), ProjectRole.ACCEPTOR), cu(zhangwei));
 
         ProjectDetailResponse datahub = projectService.create(new CreateProjectRequest("DATAHUB", "数据中台建设",
-                "数据仓库分层建模、指标口径统一与数据质量治理", lina.id()), admin);
+                "数据仓库分层建模、指标口径统一与数据质量治理", lina.id(), List.of()), admin);
         projectMemberService.add(datahub.id(), new AddMemberRequest(zhangwei.id(), ProjectRole.PROJECT_MANAGER), cu(lina));
         projectMemberService.add(datahub.id(), new AddMemberRequest(wangqiang.id(), ProjectRole.EXECUTOR), cu(lina));
         projectMemberService.add(datahub.id(), new AddMemberRequest(sunlei.id(), ProjectRole.EXECUTOR), cu(lina));

@@ -147,6 +147,7 @@ export interface ProjectDetailResponse {
   myRole: ProjectRole | null;
   canManageMembers: boolean;
   canEditProject: boolean;
+  attachments: AttachmentResponse[];
   members: ProjectMemberResponse[];
   createdAt: string;
   updatedAt: string;
@@ -177,7 +178,7 @@ export interface RequirementSummaryResponse {
   completedAt: string | null;
 }
 
-export type AttachmentScope = 'REQUIREMENT' | 'ACCEPTANCE';
+export type AttachmentScope = 'PROJECT' | 'REQUIREMENT' | 'ACCEPTANCE';
 export type AttachmentKind = 'IMAGE' | 'DOCUMENT';
 
 export interface AttachmentResponse {

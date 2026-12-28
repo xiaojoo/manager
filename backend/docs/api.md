@@ -69,9 +69,9 @@
 | 方法 | 路径 | 权限 | 请求 / 说明 |
 | --- | --- | --- | --- |
 | GET | `/api/projects` | 登录 | 当前用户可见项目（平台管理员可见全部，`myRole` 可为 null） |
-| POST | `/api/projects` | ORG_ADMIN / PLATFORM_ADMIN | `{ code, name, description?, initialAdminId }`，创建人自动加入；初始管理员成为 `PROJECT_ADMIN` |
-| GET | `/api/projects/{projectId}` | 项目成员 / 治理管理员 | 项目详情：`members、canManageMembers、canEditProject、myRole` |
-| PUT | `/api/projects/{projectId}` | 项目管理员 | `{ name, description? }` |
+| POST | `/api/projects` | ORG_ADMIN / PLATFORM_ADMIN | `{ code, name, description?, initialAdminId, attachmentIds?: number[] }`，创建人自动加入；初始管理员成为 `PROJECT_ADMIN`；项目附件先通过上传接口以 `scope=PROJECT` 暂存 |
+| GET | `/api/projects/{projectId}` | 项目成员 / 治理管理员 | 项目详情：`attachments、members、canManageMembers、canEditProject、myRole` |
+| PUT | `/api/projects/{projectId}` | 项目管理员 / 治理管理员 | `{ name, description?, attachmentIds?: number[] }`，可修改项目基本信息并追加项目资料附件 |
 | POST | `/api/projects/{projectId}/members` | 项目管理员 | `{ employeeId, role }`，员工须在职 |
 | PUT | `/api/projects/{projectId}/members/{employeeId}` | 项目管理员 | `{ role }`，不能移除/降级最后一名项目管理员 |
 | DELETE | `/api/projects/{projectId}/members/{employeeId}` | 项目管理员 | 移除成员（逻辑退出，保留历史审计与需求引用） |
@@ -118,7 +118,7 @@
 
 | 方法 | 路径 | 权限 | 请求 / 说明 |
 | --- | --- | --- | --- |
-| POST | `/api/attachments?scope=REQUIREMENT\|ACCEPTANCE` | 登录 | `multipart/form-data`，字段 `file`；支持图片（PNG/JPG/JPEG/GIF/WEBP/BMP）和文档（PDF/DOC/DOCX/XLS/XLSX/PPT/PPTX/TXT/MD/CSV/RTF），单个不超过 20MB。返回附件元数据 `{ id, originalName, contentType, sizeBytes, kind, scope, requirementId, acceptanceRecordId, uploadedBy, createdAt }` |
+| POST | `/api/attachments?scope=PROJECT\|REQUIREMENT\|ACCEPTANCE` | 登录 | `multipart/form-data`，字段 `file`；支持图片（PNG/JPG/JPEG/GIF/WEBP/BMP）和文档（PDF/DOC/DOCX/XLS/XLSX/PPT/PPTX/TXT/MD/CSV/RTF），单个不超过 20MB。返回附件元数据 `{ id, originalName, contentType, sizeBytes, kind, scope, requirementId, acceptanceRecordId, uploadedBy, createdAt }` |
 | GET | `/api/attachments/{id}/content` | 上传人（暂存附件）；绑定后为项目可读成员 | 下载/预览附件原始内容，响应 `Content-Disposition: inline` 并带 UTF-8 文件名 |
 
 - 新建需求：先以 `scope=REQUIREMENT` 上传附件，再在 `POST /api/requirements` 传 `attachmentIds`（最多 10 个，只能绑定本人上传且未绑定的附件）。

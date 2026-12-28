@@ -122,18 +122,60 @@ class ManagerApiIntegrationTest {
                         """.formatted(pmId)), PM)
                 .andExpect(status().isForbidden());
 
+        // 新建项目时可先上传项目资料文档，再绑定到项目
+        byte[] projectBriefBytes = "%PDF-1.4 project brief".getBytes(StandardCharsets.UTF_8);
+        String projectUpload = ok(perform(multipart("/api/attachments")
+                .file(new MockMultipartFile("file", "项目立项说明.pdf", "application/pdf", projectBriefBytes))
+                .param("scope", "PROJECT"), ADMIN)
+                .andExpect(jsonPath("$.data.kind").value("DOCUMENT"))
+                .andExpect(jsonPath("$.data.scope").value("PROJECT")));
+        Long projectAttachmentId = longValue(projectUpload, "$.data.id");
+
         String created = ok(perform(post("/api/projects").contentType(MediaType.APPLICATION_JSON)
                 .content("""
-                        {"code":"ITPORTAL","name":"集成测试项目","description":"集成测试用项目","initialAdminId":%d}
-                        """.formatted(pmId)), ADMIN)
-                .andExpect(jsonPath("$.data.code").value("ITPORTAL")));
+                        {"code":"ITPORTAL","name":"集成测试项目","description":"集成测试用项目","initialAdminId":%d,
+                         "attachmentIds":[%d]}
+                        """.formatted(pmId, projectAttachmentId)), ADMIN)
+                .andExpect(jsonPath("$.data.code").value("ITPORTAL"))
+                .andExpect(jsonPath("$.data.attachments.length()").value(1))
+                .andExpect(jsonPath("$.data.attachments[0].originalName").value("项目立项说明.pdf")));
         projectId = longValue(created, "$.data.id");
+        byte[] projectBriefDownloaded = mockMvc.perform(get("/api/attachments/{id}/content", projectAttachmentId)
+                        .header("X-Dev-User", PM))
+                .andExpect(status().isOk())
+                .andExpect(content().contentType("application/pdf"))
+                .andReturn().getResponse().getContentAsByteArray();
+        assertThat(projectBriefDownloaded).isEqualTo(projectBriefBytes);
+        perform(get("/api/attachments/{id}/content", projectAttachmentId), OUTSIDER).andExpect(status().isForbidden());
         // 初始项目管理员由组织管理员授权；创建者本人不是项目成员，myRole 为空
         perform(get("/api/projects/{id}", projectId), PM)
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.myRole").value("PROJECT_ADMIN"))
                 .andExpect(jsonPath("$.data.canManageMembers").value(true))
+                .andExpect(jsonPath("$.data.canEditProject").value(true))
+                .andExpect(jsonPath("$.data.attachments.length()").value(1));
+        perform(get("/api/projects/{id}", projectId), ADMIN)
+                .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.canEditProject").value(true));
+
+        // 治理管理员可修改项目基本信息并追加项目资料附件；非成员仍不可修改
+        byte[] projectExtraBytes = "项目补充说明".getBytes(StandardCharsets.UTF_8);
+        String projectExtraUpload = ok(perform(multipart("/api/attachments")
+                .file(new MockMultipartFile("file", "项目补充说明.txt", "text/plain", projectExtraBytes))
+                .param("scope", "PROJECT"), ADMIN));
+        Long projectExtraId = longValue(projectExtraUpload, "$.data.id");
+        ok(perform(put("/api/projects/{id}", projectId).contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"name":"集成测试项目（已更新）","description":"更新后的项目描述","attachmentIds":[%d]}
+                        """.formatted(projectExtraId)), ADMIN)
+                .andExpect(jsonPath("$.data.name").value("集成测试项目（已更新）"))
+                .andExpect(jsonPath("$.data.description").value("更新后的项目描述"))
+                .andExpect(jsonPath("$.data.attachments.length()").value(2)));
+        perform(put("/api/projects/{id}", projectId).contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"name":"无权修改","description":"x"}
+                        """), OUTSIDER)
+                .andExpect(status().isForbidden());
 
         // 项目经理添加成员
         addMember(REQ, "EXECUTOR");

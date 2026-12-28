@@ -100,13 +100,14 @@ export interface CreateProjectPayload {
   name: string;
   description?: string;
   initialAdminId: number;
+  attachmentIds?: number[];
 }
 
 export const projectApi = {
   list: () => http.get<ProjectResponse[]>('/projects'),
   get: (projectId: number) => http.get<ProjectDetailResponse>(`/projects/${projectId}`),
   create: (payload: CreateProjectPayload) => http.post<ProjectDetailResponse>('/projects', payload),
-  update: (projectId: number, payload: { name: string; description?: string }) =>
+  update: (projectId: number, payload: { name: string; description?: string; attachmentIds?: number[] }) =>
     http.put<ProjectDetailResponse>(`/projects/${projectId}`, payload),
   addMember: (projectId: number, payload: { employeeId: number; role: ProjectRole }) =>
     http.post(`/projects/${projectId}/members`, payload),

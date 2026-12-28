@@ -9,6 +9,8 @@ import java.util.List;
 
 public interface AttachmentRepository extends JpaRepository<Attachment, Long> {
 
+    List<Attachment> findByProjectIdAndScopeOrderByCreatedAtAscIdAsc(Long projectId, AttachmentScope scope);
+
     List<Attachment> findByRequirementIdAndScopeOrderByCreatedAtAscIdAsc(Long requirementId, AttachmentScope scope);
 
     List<Attachment> findByAcceptanceRecordIdInOrderByCreatedAtAscIdAsc(Collection<Long> acceptanceRecordIds);

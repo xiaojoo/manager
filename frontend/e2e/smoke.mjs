@@ -113,9 +113,9 @@ async function main() {
       .first();
     await option.waitFor({ state: 'visible', timeout: 8000 });
     await option.click();
-    // antd v6：已选值渲染在 .ant-select-content[title="姓名 · 员工号 · 岗位"]
+    // antd v6：已选值在 .ant-select-content（title 悬停时会被清理，改用文本判断）
     await page.waitForFunction(
-      (no) => (document.querySelector('.user-chip .ant-select-content')?.getAttribute('title') ?? '').split(' · ')[1] === no,
+      (no) => (document.querySelector('.user-chip .ant-select-content')?.textContent ?? '').includes(` · ${no} ·`),
       employeeNo,
       { timeout: 8000 },
     );
@@ -398,18 +398,94 @@ async function main() {
     ok('列表中可检索到新需求且状态为「已完成」');
   });
 
-  // ------------------------------------------------------------------ 8. 页面走查
-  await step('走查项目、成员与权限、审计页面', async () => {
+  // ------------------------------------------------------------------ 8. 项目列表、编辑与文档
+  await step('项目列表分页、编辑项目信息与项目文档上传', async () => {
     await page.goto(`${BASE}/projects`, { waitUntil: 'networkidle' });
-    await page.getByRole('button', { name: '项目详情' }).first().click();
+    await page.locator('.ant-table-tbody tr.ant-table-row').first().waitFor({ state: 'visible', timeout: 10000 });
+    await expectText(page.locator('.ant-table-thead'), '编辑');
+    await expectText(page.locator('.ant-pagination'), '共 2 条项目');
+
+    // 项目详情仍可通过项目名称打开，并展示项目附件区域
+    await page.locator('.ant-table-tbody a.clickable').filter({ hasText: '企业门户重构' }).first().click();
     const projectDrawer = drawer();
     await projectDrawer.waitFor({ state: 'visible' });
     await expectText(projectDrawer, '项目成员');
-    await shot('05-project-detail.png');
-    await projectDrawer.locator('.ant-drawer-close').click();
-    await projectDrawer.waitFor({ state: 'hidden' });
-    ok('项目详情抽屉与成员列表渲染正常');
+    await expectText(projectDrawer, '项目附件');
+    await expectText(projectDrawer, '暂无项目附件');
+    await closeDrawer();
 
+    // 项目管理员通过「编辑」直接修改项目信息并上传项目文档
+    const portalRow = page.locator('.ant-table-tbody tr.ant-table-row').filter({ hasText: '企业门户重构' }).first();
+    await portalRow.getByRole('button', { name: /编\s*辑/ }).click();
+    const editModal = visibleModal('编辑项目');
+    await editModal.waitFor({ state: 'visible' });
+    const nameLabel = editModal.locator('.ant-form-item-label').filter({ hasText: '项目名称' }).first();
+    await nameLabel.hover();
+    await page.waitForTimeout(250);
+    if ((await page.locator('.app-tooltip').count()) !== 0) {
+      throw new Error('表单标题不应显示 hover 气泡');
+    }
+    if ((await nameLabel.locator('[title]').count()) !== 0) {
+      throw new Error('表单标题的 title 未清理，仍可能出现原生气泡');
+    }
+    await fillInput(editModal, '项目描述', 'E2E：已补充项目范围与交付里程碑');
+    await editModal.locator('input[type="file"]').setInputFiles({
+      name: '项目范围说明.pdf',
+      mimeType: 'application/pdf',
+      buffer: Buffer.from('%PDF-1.4\nE2E project scope\n%%EOF\n', 'utf8'),
+    });
+    await expectText(editModal, '项目范围说明.pdf');
+    await shot('05-project-edit.png');
+    await editModal.getByRole('button', { name: '保存修改' }).click();
+    await editModal.waitFor({ state: 'hidden' });
+
+    await page.locator('.ant-table-tbody a.clickable').filter({ hasText: '企业门户重构' }).first().click();
+    await projectDrawer.waitFor({ state: 'visible' });
+    await expectText(projectDrawer, 'E2E：已补充项目范围与交付里程碑');
+    await expectText(projectDrawer, '项目范围说明.pdf');
+    await shot('05-project-detail.png');
+    await closeDrawer();
+    ok('项目列表分页、编辑项目信息与项目文档上传正常');
+
+    // 组织管理员新建项目时上传立项文档
+    await switchUser('ADMIN');
+    await page.goto(`${BASE}/projects`, { waitUntil: 'networkidle' });
+    await page.getByRole('button', { name: /新建项目/ }).click();
+    const createModal = visibleModal('新建项目');
+    await createModal.waitFor({ state: 'visible' });
+    const codeLabel = createModal.locator('.ant-form-item-label').filter({ hasText: '项目编码' }).first();
+    await codeLabel.hover();
+    await page.waitForTimeout(250);
+    if ((await page.locator('.app-tooltip').count()) !== 0) {
+      throw new Error('新建项目表单标题不应显示 hover 气泡');
+    }
+    if ((await codeLabel.locator('[title]').count()) !== 0) {
+      throw new Error('新建项目表单标题的 title 未清理');
+    }
+    await fillInput(createModal, '项目编码', `E2E${stamp}`);
+    await fillInput(createModal, '项目名称', 'E2E 新建项目');
+    await fillInput(createModal, '项目描述', 'E2E：新建项目附带立项文档');
+    await pickSelect(createModal, '初始项目管理员', '王强');
+    await createModal.locator('input[type="file"]').setInputFiles({
+      name: '项目立项文档.pdf',
+      mimeType: 'application/pdf',
+      buffer: Buffer.from('%PDF-1.4\nE2E project brief\n%%EOF\n', 'utf8'),
+    });
+    await expectText(createModal, '项目立项文档.pdf');
+    await createModal.getByRole('button', { name: /确\s*认/ }).click();
+    await createModal.waitFor({ state: 'hidden' });
+    const createdDrawer = drawer();
+    await createdDrawer.waitFor({ state: 'visible' });
+    await expectText(createdDrawer, 'E2E 新建项目');
+    await expectText(createdDrawer, '项目附件');
+    await expectText(createdDrawer, '项目立项文档.pdf');
+    await closeDrawer();
+    await expectText(page.locator('.ant-pagination'), '共 3 条项目');
+    ok('新建项目可上传项目文档，详情回显并展示分页');
+  });
+
+  // ------------------------------------------------------------------ 9. 页面走查
+  await step('走查项目、成员与权限、审计页面', async () => {
     await page.goto(`${BASE}/org`, { waitUntil: 'networkidle' });
     await page.getByRole('button', { name: '外部账号' }).first().click();
     const orgDrawer = drawer();

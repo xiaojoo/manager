@@ -4,6 +4,7 @@ import com.enterprise.manager.common.exception.BadRequestException;
 import com.enterprise.manager.common.exception.ConflictException;
 import com.enterprise.manager.common.exception.ForbiddenException;
 import com.enterprise.manager.common.exception.NotFoundException;
+import com.enterprise.manager.modules.attachment.api.AttachmentApi;
 import com.enterprise.manager.modules.audit.api.AuditEntry;
 import com.enterprise.manager.modules.audit.api.AuditRecorder;
 import com.enterprise.manager.modules.identity.api.EmployeeRef;
@@ -40,16 +41,19 @@ public class ProjectService {
     private final ProjectMemberRepository projectMemberRepository;
     private final ProjectAccessApi projectAccessApi;
     private final IdentityQueryApi identityQueryApi;
+    private final AttachmentApi attachmentApi;
     private final AuditRecorder auditRecorder;
     private final ApplicationEventPublisher eventPublisher;
 
     public ProjectService(ProjectRepository projectRepository, ProjectMemberRepository projectMemberRepository,
                           ProjectAccessApi projectAccessApi, IdentityQueryApi identityQueryApi,
-                          AuditRecorder auditRecorder, ApplicationEventPublisher eventPublisher) {
+                          AttachmentApi attachmentApi, AuditRecorder auditRecorder,
+                          ApplicationEventPublisher eventPublisher) {
         this.projectRepository = projectRepository;
         this.projectMemberRepository = projectMemberRepository;
         this.projectAccessApi = projectAccessApi;
         this.identityQueryApi = identityQueryApi;
+        this.attachmentApi = attachmentApi;
         this.auditRecorder = auditRecorder;
         this.eventPublisher = eventPublisher;
     }
@@ -90,9 +94,10 @@ public class ProjectService {
                 .map(m -> toMemberResponse(m, employees.get(m.getEmployeeId())))
                 .toList();
         boolean canManageMembers = myRole == ProjectRole.PROJECT_ADMIN || myRole == ProjectRole.PROJECT_MANAGER;
-        boolean canEditProject = myRole == ProjectRole.PROJECT_ADMIN;
+        boolean canEditProject = myRole == ProjectRole.PROJECT_ADMIN || actor.isGovernanceAdmin();
         return new ProjectDetailResponse(project.getId(), project.getCode(), project.getName(), project.getDescription(),
-                project.getStatus(), myRole, canManageMembers, canEditProject, members,
+                project.getStatus(), myRole, canManageMembers, canEditProject,
+                attachmentApi.listForProject(projectId), members,
                 project.getCreatedAt(), project.getUpdatedAt());
     }
 
@@ -112,6 +117,7 @@ public class ProjectService {
         Project project = projectRepository.save(new Project(code, request.name().trim(), trimToNull(request.description())));
         ProjectMember member = projectMemberRepository.save(
                 new ProjectMember(project.getId(), admin.id(), ProjectRole.PROJECT_ADMIN));
+        attachmentApi.bindToProject(request.attachmentIds(), project.getId(), actor.employeeId());
         auditRecorder.record(AuditEntry.builder()
                 .actor(actor)
                 .action("PROJECT_CREATED")
@@ -137,10 +143,14 @@ public class ProjectService {
     public ProjectDetailResponse update(Long projectId, UpdateProjectRequest request, CurrentUser actor) {
         Project project = projectRepository.findById(projectId)
                 .orElseThrow(() -> new NotFoundException("项目不存在"));
-        projectAccessApi.requireAnyRole(projectId, actor.employeeId(), ProjectRole.PROJECT_ADMIN);
+        if (!actor.isGovernanceAdmin()
+                && !projectAccessApi.hasAnyRole(projectId, actor.employeeId(), ProjectRole.PROJECT_ADMIN)) {
+            throw new ForbiddenException("仅项目管理员或治理管理员可修改项目信息");
+        }
         String before = projectSnapshot(project);
         project.setName(request.name().trim());
         project.setDescription(trimToNull(request.description()));
+        attachmentApi.bindToProject(request.attachmentIds(), projectId, actor.employeeId());
         auditRecorder.record(AuditEntry.builder()
                 .actor(actor)
                 .action("PROJECT_UPDATED")

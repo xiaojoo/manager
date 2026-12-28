@@ -29,7 +29,7 @@ import java.util.Locale;
 import java.util.Map;
 
 /**
- * 附件服务：负责上传校验、暂存、绑定到需求/验收记录、权限校验与下载读取。
+ * 附件服务：负责上传校验、暂存、绑定到项目/需求/验收记录、权限校验与下载读取。
  */
 @Service
 public class AttachmentService implements AttachmentApi {
@@ -108,6 +108,12 @@ public class AttachmentService implements AttachmentApi {
 
     @Override
     @Transactional
+    public void bindToProject(List<Long> attachmentIds, Long projectId, Long actorEmployeeId) {
+        bind(attachmentIds, AttachmentScope.PROJECT, null, null, projectId, actorEmployeeId);
+    }
+
+    @Override
+    @Transactional
     public void bindToRequirement(List<Long> attachmentIds, Long requirementId, Long projectId, Long actorEmployeeId) {
         bind(attachmentIds, AttachmentScope.REQUIREMENT, requirementId, null, projectId, actorEmployeeId);
     }
@@ -117,6 +123,15 @@ public class AttachmentService implements AttachmentApi {
     public void bindToAcceptance(List<Long> attachmentIds, Long requirementId, Long acceptanceRecordId,
                                  Long projectId, Long actorEmployeeId) {
         bind(attachmentIds, AttachmentScope.ACCEPTANCE, requirementId, acceptanceRecordId, projectId, actorEmployeeId);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<AttachmentResponse> listForProject(Long projectId) {
+        return attachmentRepository.findByProjectIdAndScopeOrderByCreatedAtAscIdAsc(projectId, AttachmentScope.PROJECT)
+                .stream()
+                .map(this::toResponse)
+                .toList();
     }
 
     @Override
@@ -194,13 +209,16 @@ public class AttachmentService implements AttachmentApi {
             if (attachment.getScope() != scope) {
                 throw new BadRequestException("附件用途不匹配，请重新上传");
             }
-            if (attachment.getRequirementId() != null || attachment.getAcceptanceRecordId() != null) {
+            if (attachment.getRequirementId() != null || attachment.getAcceptanceRecordId() != null
+                    || attachment.getProjectId() != null) {
                 throw new ConflictException("附件已被使用，请重新上传");
             }
             if (!attachment.getUploaderId().equals(actorEmployeeId)) {
                 throw new ForbiddenException("只能关联本人上传的附件");
             }
-            if (scope == AttachmentScope.REQUIREMENT) {
+            if (scope == AttachmentScope.PROJECT) {
+                attachment.bindToProject(projectId);
+            } else if (scope == AttachmentScope.REQUIREMENT) {
                 attachment.bindToRequirement(requirementId, projectId);
             } else {
                 attachment.bindToAcceptance(requirementId, acceptanceRecordId, projectId);

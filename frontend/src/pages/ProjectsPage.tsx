@@ -18,7 +18,7 @@ import {
 } from 'antd';
 import { PlusOutlined, ReloadOutlined } from '@ant-design/icons';
 import { useNavigate } from 'react-router-dom';
-import { identityApi, projectApi } from '../api/endpoints';
+import { identityApi, attachmentApi, projectApi } from '../api/endpoints';
 import { describeError } from '../api/http';
 import type {
   EmployeeResponse,
@@ -28,6 +28,8 @@ import type {
   ProjectRole,
 } from '../api/types';
 import { useAuth } from '../auth/AuthContext';
+import AttachmentList from '../components/AttachmentList';
+import AttachmentPicker from '../components/AttachmentPicker';
 import { ProjectRoleTag, formatDateTime } from '../ui/meta';
 
 const { TextArea } = Input;
@@ -57,8 +59,12 @@ export default function ProjectsPage() {
   const [detailError, setDetailError] = useState<string | null>(null);
   const [detailId, setDetailId] = useState<number | null>(null);
   const [dialog, setDialog] = useState<Dialog>(null);
+  const [dialogFiles, setDialogFiles] = useState<File[]>([]);
   const [employees, setEmployees] = useState<EmployeeResponse[]>([]);
   const [saving, setSaving] = useState(false);
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
+  const [editOpeningId, setEditOpeningId] = useState<number | null>(null);
   const [form] = Form.useForm();
 
   const isOrgAdmin = me?.platformRoles?.includes('ORG_ADMIN') ?? false;
@@ -107,15 +113,33 @@ export default function ProjectsPage() {
     void loadDetail(id);
   };
 
+  const openEdit = async (id: number) => {
+    setEditOpeningId(id);
+    try {
+      const loaded = await projectApi.get(id);
+      setDetail(loaded);
+      setDialogFiles([]);
+      setDialog({ kind: 'edit' });
+    } catch (err) {
+      message.error(describeError(err));
+    } finally {
+      setEditOpeningId(null);
+    }
+  };
+
   const openDialog = async (next: Dialog) => {
+    if (next) {
+      setDialogFiles([]);
+      if (employees.length === 0) await loadEmployees();
+    }
     setDialog(next);
-    if (next && employees.length === 0) await loadEmployees();
   };
 
   // 弹窗 Form 在打开时才挂载，等 dialog 状态更新后再回填
   useEffect(() => {
     if (!dialog) return;
     form.resetFields();
+    setDialogFiles([]);
     if (dialog.kind === 'edit' && detail) {
       form.setFieldsValue({ name: detail.name, description: detail.description });
     }
@@ -125,24 +149,40 @@ export default function ProjectsPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [dialog]);
 
+  const uploadProjectFiles = async (files: File[]): Promise<number[]> => {
+    const ids: number[] = [];
+    for (const file of files) {
+      const uploaded = await attachmentApi.upload(file, 'PROJECT');
+      ids.push(uploaded.id);
+    }
+    return ids;
+  };
+
   const submitDialog = async () => {
     if (!dialog) return;
     try {
       const values = await form.validateFields();
       setSaving(true);
       if (dialog.kind === 'create') {
+        const attachmentIds = await uploadProjectFiles(dialogFiles);
         const created = await projectApi.create({
           code: values.code,
           name: values.name,
           description: values.description,
           initialAdminId: values.initialAdminId,
+          attachmentIds,
         });
         message.success(`项目已创建：${created.name}`);
         setDialog(null);
         await loadProjects();
         openDetail(created.id);
       } else if (dialog.kind === 'edit' && detail) {
-        const updated = await projectApi.update(detail.id, { name: values.name, description: values.description });
+        const attachmentIds = await uploadProjectFiles(dialogFiles);
+        const updated = await projectApi.update(detail.id, {
+          name: values.name,
+          description: values.description,
+          attachmentIds,
+        });
         setDetail(updated);
         message.success('项目信息已更新');
         setDialog(null);
@@ -194,7 +234,7 @@ export default function ProjectsPage() {
         <div>
           <div style={{ fontWeight: 600 }}>我可见的项目</div>
           <div className="muted" style={{ fontSize: 12, marginTop: 2 }}>
-            共 {projects.length} 个项目 · 仅项目成员可查看项目内需求，治理管理员只读
+            共 {projects.length} 个项目 · 仅项目成员可查看项目内需求，治理管理员可维护项目信息
           </div>
         </div>
         <div className="spacer" />
@@ -213,7 +253,18 @@ export default function ProjectsPage() {
           rowKey="id"
           loading={loading}
           dataSource={projects}
-          pagination={false}
+          pagination={{
+            current: page,
+            pageSize,
+            total: projects.length,
+            showSizeChanger: true,
+            pageSizeOptions: [10, 20, 50],
+            showTotal: (total) => `共 ${total} 条项目`,
+            onChange: (nextPage, nextSize) => {
+              setPage(nextSize !== pageSize ? 1 : nextPage);
+              setPageSize(nextSize);
+            },
+          }}
           scroll={{ x: 1000 }}
           locale={{ emptyText: '暂无可见项目' }}
           columns={[
@@ -255,12 +306,16 @@ export default function ProjectsPage() {
               render: (value: string) => <span className="muted" style={{ whiteSpace: 'nowrap' }}>{formatDateTime(value)}</span>,
             },
             {
-              title: '操作',
+              title: '编辑',
               width: 190,
               render: (_: unknown, record) => (
                 <Space>
-                  <Button size="small" onClick={() => openDetail(record.id)}>
-                    项目详情
+                  <Button
+                    size="small"
+                    loading={editOpeningId === record.id}
+                    onClick={() => void openEdit(record.id)}
+                  >
+                    编辑
                   </Button>
                   <Button size="small" type="link" onClick={() => navigate(`/requirements?projectId=${record.id}`)}>
                     查看需求
@@ -332,6 +387,17 @@ export default function ProjectsPage() {
             </Descriptions>
 
             <div className="detail-section-title" style={{ marginTop: 18 }}>
+              项目附件（{(detail.attachments ?? []).length}）
+            </div>
+            <div style={{ marginBottom: 18 }}>
+              <AttachmentList
+                attachments={detail.attachments ?? []}
+                compact
+                emptyText="暂无项目附件"
+              />
+            </div>
+
+            <div className="detail-section-title">
               项目成员（{detail.members.filter((m) => m.active).length} 人在职）
               {detail.canManageMembers && (
                 <Button
@@ -418,12 +484,13 @@ export default function ProjectsPage() {
 
       <Modal
         open={dialog !== null}
-        title={dialog?.kind === 'create' ? '新建项目' : dialog?.kind === 'edit' ? '编辑项目' : '添加项目成员'}
+        title={dialog?.kind === 'create' ? '新建项目' : dialog?.kind === 'edit' ? '编辑项目 · 信息修改' : '添加项目成员'}
         onCancel={() => setDialog(null)}
         onOk={() => void submitDialog()}
         confirmLoading={saving}
-        okText="确认"
+        okText={dialog?.kind === 'edit' ? '保存修改' : '确认'}
         cancelText="取消"
+        okButtonProps={{ disabled: dialog?.kind === 'edit' && !!detail && !detail.canEditProject }}
         destroyOnHidden
       >
         <Form form={form} layout="vertical" style={{ marginTop: 8 }}>
@@ -453,15 +520,48 @@ export default function ProjectsPage() {
                   options={employees.map((e) => ({ value: e.id, label: `${e.name}（${e.employeeNo}）· ${e.title ?? e.departmentName ?? ''}` }))}
                 />
               </Form.Item>
+              <Form.Item label="项目资料（图片、文档）" style={{ marginBottom: 12 }}>
+                <AttachmentPicker
+                  files={dialogFiles}
+                  onChange={setDialogFiles}
+                  disabled={saving}
+                  hint="支持点击或 Ctrl+V 粘贴，图片/PDF/TXT 可预览，单个 ≤20MB，最多 10 个"
+                />
+              </Form.Item>
             </>
           )}
           {dialog?.kind === 'edit' && (
             <>
+              {detail && !detail.canEditProject && (
+                <Alert
+                  type="warning"
+                  showIcon
+                  title="当前身份无编辑权限"
+                  description="仅项目管理员或治理管理员可修改项目信息。"
+                  style={{ marginBottom: 12 }}
+                />
+              )}
+              <Form.Item label="项目编码">
+                <Input value={detail?.code ?? ''} disabled />
+              </Form.Item>
               <Form.Item name="name" label="项目名称" rules={[{ required: true, message: '请输入项目名称' }]}>
                 <Input maxLength={160} />
               </Form.Item>
               <Form.Item name="description" label="项目描述">
                 <TextArea rows={3} maxLength={2000} />
+              </Form.Item>
+              {(detail?.attachments ?? []).length > 0 && (
+                <Form.Item label={`已上传项目附件（${detail?.attachments.length}）`}>
+                  <AttachmentList attachments={detail?.attachments ?? []} compact />
+                </Form.Item>
+              )}
+              <Form.Item label="新增项目资料（图片、文档）" style={{ marginBottom: 12 }}>
+                <AttachmentPicker
+                  files={dialogFiles}
+                  onChange={setDialogFiles}
+                  disabled={saving}
+                  hint="支持点击或 Ctrl+V 粘贴，图片/PDF/TXT 可预览，单个 ≤20MB，最多 10 个"
+                />
               </Form.Item>
             </>
           )}

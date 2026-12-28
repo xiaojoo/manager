@@ -29,7 +29,7 @@ public interface ProjectAccessApi {
     /** 不满足任一指定项目角色时抛出 ForbiddenException。 */
     void requireAnyRole(Long projectId, Long employeeId, ProjectRole... roles);
 
-    /** 可读判定：平台/组织管理员可只读全局；其他员工仅能读自己参与的项目。 */
+    /** 可读判定：平台/组织管理员可查看全局；其他员工仅能读自己参与的项目。 */
     boolean canReadProject(Long projectId, Long employeeId, Collection<PlatformRole> platformRoles);
 
     /** 当前用户可见的项目 ID 集合。 */

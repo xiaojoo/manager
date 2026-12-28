@@ -1,5 +1,6 @@
 package com.enterprise.manager.modules.project.dto;
 
+import com.enterprise.manager.modules.attachment.api.AttachmentResponse;
 import com.enterprise.manager.modules.project.enums.ProjectRole;
 import com.enterprise.manager.modules.project.enums.ProjectStatus;
 
@@ -15,6 +16,7 @@ public record ProjectDetailResponse(
         ProjectRole myRole,
         boolean canManageMembers,
         boolean canEditProject,
+        List<AttachmentResponse> attachments,
         List<ProjectMemberResponse> members,
         Instant createdAt,
         Instant updatedAt) {
