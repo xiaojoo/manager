@@ -722,6 +722,29 @@ async function main() {
     await page.locator('.drillbar .back').click();
     await shot('10-workflow-topology.png');
   });
+
+  await step('张伟：拓扑页通知铃铛下拉展示系统通知', async () => {
+    await page.goto(`${BASE}/requirements`, { waitUntil: 'networkidle' });
+    await switchUser('ZHANGWEI');
+    await page.goto(`${BASE}/topology`, { waitUntil: 'networkidle' });
+    await page.locator('#btnBell').waitFor({ state: 'visible', timeout: 10000 });
+    const pop = page.locator('.notif-pop');
+    if (await pop.evaluate((el) => el.classList.contains('open'))) {
+      throw new Error('通知下拉默认不应打开');
+    }
+    await page.locator('#btnBell').click();
+    const openPop = page.locator('.notif-pop.open');
+    await openPop.waitFor({ state: 'visible', timeout: 5000 });
+    await expectText(openPop, '系统通知');
+    const firstItem = openPop.locator('.notif-opt').first();
+    await firstItem.waitFor({ state: 'visible', timeout: 8000 });
+    const firstTitle = (await firstItem.locator('.nt').textContent())?.trim() ?? '';
+    if (!firstTitle) throw new Error('系统通知列表项缺少标题');
+    await shot('11-topology-notifications.png');
+    await page.keyboard.press('Escape');
+    await openPop.waitFor({ state: 'hidden', timeout: 5000 });
+    ok('拓扑页通知铃铛点击弹出系统通知下拉列表');
+  });
 }
 
 let failed = false;

@@ -28,12 +28,14 @@ import type {
   EmployeeResponse,
   EmployeeWorkflowTopologyResponse,
   EvaluationBundleResponse,
+  NotificationResponse,
   ProjectResponse,
   RequirementSummaryResponse,
   WorkflowTaskNode,
 } from '../api/types';
 import { useAuth } from '../auth/AuthContext';
 import { useTheme } from '../theme/ThemeContext';
+import { formatDateTime } from '../ui/meta';
 import WorkflowNodeDrawer from './WorkflowNodeDrawer';
 import {
   STAGE_HEIGHT,
@@ -150,6 +152,9 @@ export default function EmployeeWorkflowTopologyPage() {
   const [empList, setEmpList] = useState<EmployeeResponse[]>([]);
   const [empLoaded, setEmpLoaded] = useState(false);
   const [taskOpen, setTaskOpen] = useState(false);
+  const [notifOpen, setNotifOpen] = useState(false);
+  const [notifLoading, setNotifLoading] = useState(false);
+  const [notifItems, setNotifItems] = useState<NotificationResponse[]>([]);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
 
   const toastSeq = useRef(0);
@@ -283,9 +288,71 @@ export default function EmployeeWorkflowTopologyPage() {
 
   useEffect(() => {
     let alive = true;
-    notificationApi.unreadCount().then((res) => { if (alive) setUnread(res.count ?? 0); }).catch(() => undefined);
-    return () => { alive = false; };
+    const refresh = () => {
+      notificationApi.unreadCount()
+        .then((res) => { if (alive) setUnread(res.count ?? 0); })
+        .catch(() => undefined);
+    };
+    refresh();
+    const timer = window.setInterval(refresh, 20000);
+    return () => {
+      alive = false;
+      window.clearInterval(timer);
+    };
   }, [refreshTick]);
+
+  const loadNotifications = async () => {
+    setNotifLoading(true);
+    try {
+      const page = await notificationApi.list({ page: 0, size: 8 });
+      setNotifItems(page.items);
+    } catch (error) {
+      toast(`加载系统通知失败：${describeError(error)}`);
+    } finally {
+      setNotifLoading(false);
+    }
+  };
+
+  const toggleNotifications = () => {
+    const next = !notifOpen;
+    setNotifOpen(next);
+    if (next) {
+      void loadNotifications();
+      notificationApi.unreadCount().then((res) => setUnread(res.count ?? 0)).catch(() => undefined);
+    }
+  };
+
+  const handleNotificationClick = async (item: NotificationResponse) => {
+    try {
+      if (!item.readAt) {
+        const updated = await notificationApi.markRead(item.id);
+        setNotifItems((prev) => prev.map((entry) => (entry.id === item.id ? updated : entry)));
+        const res = await notificationApi.unreadCount();
+        setUnread(res.count ?? 0);
+      }
+      setNotifOpen(false);
+      if (item.link) {
+        const target = item.link.startsWith('/requirements/')
+          ? `/requirements?open=${item.link.split('/').pop()}`
+          : item.link;
+        navigate(target);
+      }
+    } catch (error) {
+      toast(`操作通知失败：${describeError(error)}`);
+    }
+  };
+
+  const handleReadAllNotifications = async () => {
+    try {
+      await notificationApi.markAllRead();
+      const now = new Date().toISOString();
+      setNotifItems((prev) => prev.map((item) => (item.readAt ? item : { ...item, readAt: now })));
+      setUnread(0);
+      toast('已将全部通知标为已读');
+    } catch (error) {
+      toast(`标记通知失败：${describeError(error)}`);
+    }
+  };
 
   /* ------------------------------- 任务与评估数据 ------------------------------- */
   const tasks = workflow?.tasks ?? [];
@@ -340,10 +407,20 @@ export default function EmployeeWorkflowTopologyPage() {
       if (!el) return;
       if (empOpen && !el.closest('.empwrap')) setEmpOpen(false);
       if (taskOpen && !el.closest('.taskchip')) setTaskOpen(false);
+      if (notifOpen && !el.closest('.notifwrap')) setNotifOpen(false);
     };
     window.addEventListener('pointerdown', onPointerDown);
     return () => window.removeEventListener('pointerdown', onPointerDown);
-  }, [empOpen, taskOpen]);
+  }, [empOpen, taskOpen, notifOpen]);
+
+  useEffect(() => {
+    if (!notifOpen) return undefined;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setNotifOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [notifOpen]);
 
   /* ------------------------------- 画布尺寸、缩放、平移 ------------------------------- */
   useEffect(() => {
@@ -1106,16 +1183,72 @@ export default function EmployeeWorkflowTopologyPage() {
           >
             {theme === 'dark' ? <SunOutlined /> : <MoonOutlined />}
           </button>
-          <button
-            type="button"
-            className="ibtn"
-            id="btnBell"
-            data-tip={unread > 0 ? `通知（${unread} 条未读）` : '通知'}
-            aria-label="通知"
-            onClick={() => navigate('/overview')}
-          >
-            <BellOutlined />
-          </button>
+          <div className="notifwrap">
+            <button
+              type="button"
+              className={`ibtn${notifOpen ? ' on' : ''}`}
+              id="btnBell"
+              aria-haspopup="dialog"
+              aria-expanded={notifOpen}
+              data-tip={unread > 0 ? `通知（${unread} 条未读）` : '通知'}
+              aria-label={unread > 0 ? `通知（${unread} 条未读）` : '通知'}
+              onClick={toggleNotifications}
+            >
+              <BellOutlined />
+              {unread > 0 && <span className="bell-dot" />}
+            </button>
+            <div
+              className={`notif-pop${notifOpen ? ' open' : ''}`}
+              role="dialog"
+              aria-label="系统通知"
+              aria-hidden={!notifOpen}
+            >
+              <div className="notif-pop-head">
+                <div className="notif-pop-title">
+                  <span>系统通知</span>
+                  {unread > 0 && <em>{unread > 99 ? '99+' : unread} 条未读</em>}
+                </div>
+                <button
+                  type="button"
+                  className="notif-readall"
+                  disabled={unread === 0}
+                  onClick={() => void handleReadAllNotifications()}
+                >
+                  全部标为已读
+                </button>
+              </div>
+              {notifLoading ? (
+                <div className="notif-skel" aria-label="加载通知中">
+                  <i style={{ width: '46%' }} />
+                  <i style={{ width: '86%' }} />
+                  <i style={{ width: '68%' }} />
+                </div>
+              ) : notifItems.length === 0 ? (
+                <div className="notif-empty">
+                  <BellOutlined />
+                  <span>暂无系统通知</span>
+                </div>
+              ) : (
+                <div className="notif-pop-list">
+                  {notifItems.map((item) => (
+                    <button
+                      type="button"
+                      key={item.id}
+                      className={`notif-opt${item.readAt ? ' read' : ''}`}
+                      onClick={() => void handleNotificationClick(item)}
+                    >
+                      <span className={`ndot${item.readAt ? ' read' : ''}`} />
+                      <span className="nmain">
+                        <span className="nt">{item.title}</span>
+                        {item.body && <span className="nb">{item.body}</span>}
+                        <span className="nm">{formatDateTime(item.createdAt)}</span>
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
           <button type="button" className="blackbtn" onClick={() => navigate('/requirements')}>
             <PlusOutlined /> 新建需求
           </button>
