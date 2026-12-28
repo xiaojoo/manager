@@ -1088,8 +1088,8 @@ export default function RequirementDetailDrawer({ open, requirementId, onClose, 
                   disabled={dialogSubmitting}
                   hint={
                     dialog.conclusion === 'PASS'
-                      ? '可上传测试截图、验收报告等图片或文档，单个不超过 20MB，最多 10 个'
-                      : '可上传问题截图或返工说明文档，单个不超过 20MB，最多 10 个'
+                      ? '可上传或按 Ctrl+V 粘贴测试截图、验收报告等图片/文档，图片/PDF/TXT 可预览，单个不超过 20MB，最多 10 个'
+                      : '可上传或按 Ctrl+V 粘贴问题截图或返工说明文档，图片/PDF/TXT 可预览，单个不超过 20MB，最多 10 个'
                   }
                 />
               </Form.Item>

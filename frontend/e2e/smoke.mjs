@@ -189,6 +189,38 @@ async function main() {
     });
     await expectText(modal, '需求说明.png');
 
+    await modal.evaluate((el) => {
+      const base64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+      const bytes = Uint8Array.from(atob(base64), (ch) => ch.charCodeAt(0));
+      const clipboard = new DataTransfer();
+      clipboard.items.add(new File([bytes], 'image.png', { type: 'image/png', lastModified: Date.now() }));
+      el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: clipboard, bubbles: true, cancelable: true }));
+    });
+    const pastedChip = modal.locator('.attachment-chip').filter({ hasText: '粘贴图片-' }).first();
+    await pastedChip.waitFor({ state: 'visible', timeout: 5000 });
+    const pastedName = (await pastedChip.locator('.attachment-chip-name').textContent())?.trim() ?? '';
+    if (!/^粘贴图片-\d{8}-\d{6}\.png$/.test(pastedName)) {
+      throw new Error(`粘贴图片文件名不正确：${pastedName}`);
+    }
+    await pastedChip.getByRole('button', { name: `预览 ${pastedName}` }).click();
+    const previewModal = page
+      .locator('.ant-modal:visible')
+      .filter({ has: page.locator('.attachment-preview-image img') })
+      .last();
+    await previewModal.waitFor({ state: 'visible', timeout: 5000 });
+    const previewLoaded = await previewModal
+      .locator('.attachment-preview-image img')
+      .evaluate((img) => (img.complete ? img.naturalWidth > 0 : new Promise((resolve) => {
+        img.addEventListener('load', () => resolve(true), { once: true });
+        img.addEventListener('error', () => resolve(false), { once: true });
+      })));
+    if (!previewLoaded) throw new Error('粘贴图片预览未正常加载');
+    await previewModal.locator('.ant-modal-close').click();
+    await previewModal.waitFor({ state: 'hidden', timeout: 5000 });
+    await pastedChip.getByRole('button', { name: `移除 ${pastedName}` }).click();
+    await pastedChip.waitFor({ state: 'detached', timeout: 5000 });
+    ok('支持 Ctrl+V 粘贴剪贴板图片并弹窗预览');
+
     await modal.getByRole('button', { name: /创建草稿/ }).click();
     await drawer().waitFor({ state: 'visible' });
     await expectText(drawer(), title);

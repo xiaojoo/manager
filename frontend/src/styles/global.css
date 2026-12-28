@@ -878,6 +878,7 @@ body.theme-dark .ant-form-item-label > label {
   font-size: 11px;
   color: var(--ink3);
 }
+.attachment-chip-preview,
 .attachment-chip-remove {
   flex: none;
   width: 22px;
@@ -889,6 +890,10 @@ body.theme-dark .ant-form-item-label > label {
   color: var(--ink3);
   border-radius: 5px;
   cursor: pointer;
+}
+.attachment-chip-preview:hover:not(:disabled) {
+  color: var(--blue);
+  background: var(--blue-soft-bg);
 }
 .attachment-chip-remove:hover:not(:disabled) {
   color: #d94b4b;
