@@ -31,6 +31,8 @@ import type {
   RequirementStatus,
   RequirementSummaryResponse,
   RequirementType,
+  TaskHallOverviewResponse,
+  TaskHallTaskResponse,
 } from './types';
 
 // ------------------------------------------------------------------ 认证
@@ -254,4 +256,12 @@ export const topologyApi = {
     http.post<number>(`/topology/requirements/${id}/code-changes`, payload),
   registerRelease: (id: number, payload: ReleasePayload) =>
     http.post<number>(`/topology/requirements/${id}/releases`, payload),
+};
+
+// ------------------------------------------------------------------ 任务大厅
+
+export const taskHallApi = {
+  overview: () => http.get<TaskHallOverviewResponse>('/task-hall'),
+  detail: (id: number) => http.get<TaskHallTaskResponse>(`/task-hall/tasks/${id}`),
+  claim: (id: number) => http.post<TaskHallTaskResponse>(`/task-hall/tasks/${id}/claim`),
 };

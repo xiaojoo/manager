@@ -40,6 +40,13 @@ import com.enterprise.manager.modules.topology.entity.TaskRelease;
 import com.enterprise.manager.modules.topology.repository.CodeChangeRepository;
 import com.enterprise.manager.modules.topology.repository.HrWorkflowEventRepository;
 import com.enterprise.manager.modules.topology.repository.TaskReleaseRepository;
+import com.enterprise.manager.modules.taskhall.entity.TaskHallRanking;
+import com.enterprise.manager.modules.taskhall.entity.TaskHallTask;
+import com.enterprise.manager.modules.taskhall.enums.TaskCategory;
+import com.enterprise.manager.modules.taskhall.enums.TaskRarity;
+import com.enterprise.manager.modules.taskhall.enums.TaskStatus;
+import com.enterprise.manager.modules.taskhall.repository.TaskHallRankingRepository;
+import com.enterprise.manager.modules.taskhall.repository.TaskHallTaskRepository;
 import com.enterprise.manager.security.CurrentUser;
 import com.enterprise.manager.security.PlatformRole;
 import org.slf4j.Logger;
@@ -85,6 +92,8 @@ public class DemoDataSeeder implements ApplicationRunner {
     private final CodeChangeRepository codeChangeRepository;
     private final HrWorkflowEventRepository hrWorkflowEventRepository;
     private final TaskReleaseRepository taskReleaseRepository;
+    private final TaskHallTaskRepository taskHallTaskRepository;
+    private final TaskHallRankingRepository taskHallRankingRepository;
 
     public DemoDataSeeder(DepartmentRepository departmentRepository, EmployeeRepository employeeRepository,
                           OrgService orgService, EmployeeService employeeService,
@@ -92,7 +101,9 @@ public class DemoDataSeeder implements ApplicationRunner {
                           ProjectMemberService projectMemberService, RequirementService requirementService,
                           EvaluationService evaluationService, JdbcTemplate jdbcTemplate,
                           CodeChangeRepository codeChangeRepository, HrWorkflowEventRepository hrWorkflowEventRepository,
-                          TaskReleaseRepository taskReleaseRepository) {
+                          TaskReleaseRepository taskReleaseRepository,
+                          TaskHallTaskRepository taskHallTaskRepository,
+                          TaskHallRankingRepository taskHallRankingRepository) {
         this.departmentRepository = departmentRepository;
         this.employeeRepository = employeeRepository;
         this.orgService = orgService;
@@ -106,6 +117,8 @@ public class DemoDataSeeder implements ApplicationRunner {
         this.codeChangeRepository = codeChangeRepository;
         this.hrWorkflowEventRepository = hrWorkflowEventRepository;
         this.taskReleaseRepository = taskReleaseRepository;
+        this.taskHallTaskRepository = taskHallTaskRepository;
+        this.taskHallRankingRepository = taskHallRankingRepository;
     }
 
     @Override
@@ -419,6 +432,123 @@ public class DemoDataSeeder implements ApplicationRunner {
 
         seedTopologyFacts(portal.id(), datahub.id(), r1.id(), r2.id(), r3.id(), r13.id(), r14.id(), r18.id(),
                 zhangwei.id(), lina.id(), wangqiang.id(), zhaomin.id(), liuyang.id(), sunlei.id());
+        seedTaskHall(adminEntity.getId(), orgAdmin.id(), zhangwei.id(), lina.id(), wangqiang.id(), zhaomin.id(),
+                liuyang.id(), chenjing.id(), sunlei.id());
+    }
+
+    /** 任务大厅演示数据：悬赏任务、已结榜/进行中记录与天骄榜排名。 */
+    private void seedTaskHall(Long adminId, Long orgAdminId, Long zhangweiId, Long linaId, Long wangqiangId,
+                              Long zhaominId, Long liuyangId, Long chenjingId, Long sunleiId) {
+        LocalDate today = LocalDate.now();
+        Instant now = Instant.now();
+        taskHallRankingRepository.save(new TaskHallRanking(zhangweiId, 2680, 12, 18, "天机圣手"));
+        taskHallRankingRepository.save(new TaskHallRanking(wangqiangId, 2310, 10, 12, "炼器宗师"));
+        taskHallRankingRepository.save(new TaskHallRanking(linaId, 1980, 9, 15, "藏经执笔"));
+        taskHallRankingRepository.save(new TaskHallRanking(liuyangId, 1650, 8, 9, "护山真君"));
+        taskHallRankingRepository.save(new TaskHallRanking(zhaominId, 1420, 7, 11, "追风行者"));
+        taskHallRankingRepository.save(new TaskHallRanking(adminId, 1280, 6, 7, "镇阁长老"));
+        taskHallRankingRepository.save(new TaskHallRanking(chenjingId, 960, 5, 8, "妙笔丹青"));
+        taskHallRankingRepository.save(new TaskHallRanking(sunleiId, 720, 4, 5, "明镜司正"));
+        taskHallRankingRepository.save(new TaskHallRanking(orgAdminId, 540, 3, 4, "引路师兄"));
+
+        taskHallTaskRepository.save(new TaskHallTask(
+                "核心链路全链路压测与容量评估",
+                "针对统一门户与核心业务链路开展峰值压测，输出容量基线与扩容建议。",
+                "宗门大典临近，门户将迎来十倍流量。需要组建临时压测小组，梳理核心链路、设计压测场景并给出可落地的容量评估报告，帮助平台稳住大典流量洪峰。",
+                "梳理登录、项目、需求三条核心链路及依赖\n设计并执行峰值与阶梯压测场景\n输出容量基线、瓶颈清单与扩容建议\n沉淀可复用的压测脚本与操作手册",
+                TaskCategory.TESTING, TaskRarity.TIAN, 880, "称号 · 破阵先锋", today.plusDays(7), TaskStatus.OPEN,
+                "天机阁 · 平台治理组", null, null, null, null));
+        taskHallTaskRepository.save(new TaskHallTask(
+                "旧版组件库现代化迁移",
+                "将遗留表单与表格组件迁移至统一设计体系，清理过时样式与重复实现。",
+                "平台内仍有十余处旧版表单与表格组件，交互和视觉与新版设计体系不一致。接榜后需制定迁移清单、分批替换并保证现有业务回归通过。",
+                "盘点旧组件使用范围并给出迁移批次\n完成至少两批组件替换与样式收敛\n补充迁移说明并确保现有页面无回归",
+                TaskCategory.ENGINEERING, TaskRarity.DI, 520, "称号 · 炼器宗师", today.plusDays(10), TaskStatus.OPEN,
+                "炼器阁 · 前端委员会", null, null, null, null));
+        taskHallTaskRepository.save(new TaskHallTask(
+                "零信任接入规范白皮书",
+                "整理平台零信任接入最佳实践，形成可对外复用的规范文档。",
+                "随着外部系统接入增多，需要一份清晰的零信任接入规范，覆盖身份认证、权限边界、审计留痕与常见问题，作为后续项目的接入依据。",
+                "梳理现有认证、鉴权与审计能力\n输出零信任接入原则与标准流程\n补充接入检查表与三个典型案例",
+                TaskCategory.DOCUMENTATION, TaskRarity.DI, 460, "称号 · 藏经执笔", today.plusDays(5), TaskStatus.OPEN,
+                "藏经阁 · 安全委员会", null, null, null, null));
+        taskHallTaskRepository.save(new TaskHallTask(
+                "值班告警降噪专项",
+                "收敛重复与低价值告警，提升值班响应效率与告警可读性。",
+                "近期值班群告警噪声较大，部分重复告警淹没了真正需要处理的事件。需要梳理告警规则、合并重复项并补齐告警分级和处置指引。",
+                "复盘近 14 天告警并识别高噪声来源\n合并重复规则并调整告警分级\n输出值班处置手册与升级路径",
+                TaskCategory.OPERATIONS, TaskRarity.XUAN, 360, "称号 · 守护真君", today.plusDays(4), TaskStatus.OPEN,
+                "护山大阵 · SRE 小组", null, null, null, null));
+        taskHallTaskRepository.save(new TaskHallTask(
+                "数据口径词典校对",
+                "校对核心指标口径词典，补齐负责人、计算逻辑与适用场景。",
+                "数据中台已沉淀一批核心指标，但部分口径描述与实际报表不一致。需要逐项校对指标定义、计算逻辑、更新频率与责任归属。",
+                "校对不少于 30 个核心指标口径\n补齐计算逻辑、更新频率与负责人\n标记存在冲突或过期的条目",
+                TaskCategory.DATA, TaskRarity.XUAN, 300, "称号 · 明镜司正", today.plusDays(6), TaskStatus.OPEN,
+                "明镜台 · 数据治理组", null, null, null, null));
+        taskHallTaskRepository.save(new TaskHallTask(
+                "设计系统图标补全计划",
+                "补齐平台场景中缺失的常用图标，并统一线性图标风格与命名。",
+                "现有图标库缺少一批业务常用图标，导致页面中出现风格不一致的替代方案。需要按照设计规范补齐图标并整理导出与命名。",
+                "盘点缺失图标并给出清单\n按统一线宽与圆角规范绘制补齐\n整理图标命名与导出资源包",
+                TaskCategory.DESIGN, TaskRarity.HUANG, 180, "称号 · 妙笔丹青", today.plusDays(9), TaskStatus.OPEN,
+                "绘卷阁 · 设计中心", null, null, null, null));
+        taskHallTaskRepository.save(new TaskHallTask(
+                "新人上手手册梳理",
+                "整理新员工最常遇到的平台操作，沉淀一页式上手指引。",
+                "新同事加入后常反复询问相同的环境配置、权限申请与需求流转问题。需要将这些高频问题整理成简洁易懂的上手手册。",
+                "收集近三个月新人高频问题\n编写环境配置与权限申请指引\n补充需求流转示例与常见坑位",
+                TaskCategory.DOCUMENTATION, TaskRarity.HUANG, 150, "称号 · 引路师兄", today.plusDays(12), TaskStatus.OPEN,
+                "传功堂 · 人才发展组", null, null, null, null));
+        taskHallTaskRepository.save(new TaskHallTask(
+                "移动端性能基线采集",
+                "采集核心页面在主流移动设备上的加载与交互性能基线，形成优化清单。",
+                "移动端体验专项启动，需要先建立可对比的性能基线。接榜后需在统一环境采集指标、记录瓶颈并给出优先级建议。",
+                "选定 5 个核心页面与 3 类设备\n采集首屏、交互响应与资源体积数据\n输出性能基线与优先优化清单",
+                TaskCategory.ENGINEERING, TaskRarity.DI, 420, "称号 · 追风行者", today.plusDays(3), TaskStatus.CLAIMED,
+                "炼器阁 · 移动端小组", zhaominId, "赵敏", now.minusSeconds(86400), null));
+        taskHallTaskRepository.save(new TaskHallTask(
+                "日志检索体验优化",
+                "优化审计与运行日志检索面板，支持组合筛选与结果高亮。",
+                "当前日志检索维度较少，排查问题需要在多个页面之间切换。需要补齐组合筛选、关键字高亮与常用查询保存能力。",
+                "梳理现有日志检索入口与使用反馈\n增加组合筛选与关键字高亮\n支持保存常用查询条件",
+                TaskCategory.OPERATIONS, TaskRarity.XUAN, 320, "称号 · 听风校尉", today.plusDays(4), TaskStatus.CLAIMED,
+                "护山大阵 · 可观测小组", wangqiangId, "王强", now.minusSeconds(7200), null));
+        taskHallTaskRepository.save(new TaskHallTask(
+                "跨团队知识库索引搭建",
+                "搭建跨团队知识库统一索引，汇总项目文档、操作手册与常见问题。",
+                "知识散落在多个文档目录中，查找成本较高。接榜后需要梳理现有知识来源、建立分类索引并验证常用问题能否快速命中。",
+                "梳理跨团队文档来源与分类方式\n建立统一索引目录与维护规则\n抽取 20 个高频问题验证检索效果",
+                TaskCategory.DOCUMENTATION, TaskRarity.DI, 480, "称号 · 藏经执笔", today.plusDays(2), TaskStatus.CLAIMED,
+                "藏经阁 · 知识管理组", adminId, "系统管理员", now.minusSeconds(3600), null));
+        taskHallTaskRepository.save(new TaskHallTask(
+                "回归用例自动化补全",
+                "补齐核心业务回归用例并接入每日构建，减少重复手工验证。",
+                "发版前手工回归耗时较长，需要将高频且稳定的业务路径沉淀为自动化用例，并接入每日构建形成回归屏障。",
+                "梳理核心路径并补齐自动化用例\n接入每日构建并输出执行报告\n记录不稳定用例及修复建议",
+                TaskCategory.TESTING, TaskRarity.XUAN, 280, "称号 · 守关校尉", today.minusDays(1), TaskStatus.DONE,
+                "天机阁 · 质量保障组", liuyangId, "刘洋", now.minusSeconds(5L * 86400), now.minusSeconds(2L * 86400)));
+        taskHallTaskRepository.save(new TaskHallTask(
+                "跨项目依赖可视化",
+                "绘制项目间依赖关系图，识别关键依赖与潜在单点。",
+                "多项目并行推进后，项目之间的交付依赖越来越复杂。需要梳理依赖关系、识别关键路径并输出可视化图谱。",
+                "收集各项目交付依赖与负责人\n输出可交互的依赖关系图\n标记关键依赖与潜在风险点",
+                TaskCategory.DATA, TaskRarity.DI, 450, "称号 · 明镜司正", today.minusDays(2), TaskStatus.DONE,
+                "明镜台 · 项目管理组", linaId, "李娜", now.minusSeconds(9L * 86400), now.minusSeconds(3L * 86400)));
+        taskHallTaskRepository.save(new TaskHallTask(
+                "组件文档站搭建",
+                "搭建组件文档与示例展示站，支持在线预览与代码复制。",
+                "组件库缺少统一文档站，研发需要反复翻看源码确认用法。需要搭建可搜索、带示例预览的组件文档站。",
+                "搭建文档站基础框架与导航\n补充核心组件示例与属性说明\n支持示例预览与代码复制",
+                TaskCategory.DESIGN, TaskRarity.HUANG, 200, "称号 · 妙笔丹青", today.minusDays(1), TaskStatus.DONE,
+                "绘卷阁 · 设计中心", zhaominId, "赵敏", now.minusSeconds(12L * 86400), now.minusSeconds(4L * 86400)));
+        taskHallTaskRepository.save(new TaskHallTask(
+                "口径变更影响面排查",
+                "排查近期指标口径调整对下游报表与看板的影响范围。",
+                "数据中台调整了部分核心指标口径，需要评估哪些报表、看板和导出任务受到影响，并同步使用方。",
+                "列出受影响报表与看板清单\n核对变更后的数据差异\n协助整理使用方通知要点",
+                TaskCategory.DATA, TaskRarity.HUANG, 160, "称号 · 明镜司正", today.plusDays(8), TaskStatus.OPEN,
+                "明镜台 · 数据治理组", null, null, null, null));
     }
 
     private void seedTopologyFacts(Long portalId, Long datahubId, Long r1, Long r2, Long r3, Long r13, Long r14,

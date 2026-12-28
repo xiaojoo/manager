@@ -7,6 +7,7 @@ import OrgPage from './pages/OrgPage';
 import OverviewPage from './pages/OverviewPage';
 import ProjectsPage from './pages/ProjectsPage';
 import RequirementsPage from './pages/RequirementsPage';
+import TaskHallPage from './pages/TaskHallPage';
 import EmployeeWorkflowTopologyPage from './pages/EmployeeWorkflowTopologyPage';
 
 export default function App() {
@@ -82,6 +83,7 @@ export default function App() {
         <Route path="/overview" element={<OverviewPage />} />
         <Route path="/requirements" element={<RequirementsPage />} />
         <Route path="/projects" element={<ProjectsPage />} />
+        <Route path="/task-hall" element={<TaskHallPage />} />
         <Route path="/org" element={<OrgPage />} />
         <Route path="/audit" element={<AuditPage />} />
         <Route path="*" element={<Navigate to="/overview" replace />} />

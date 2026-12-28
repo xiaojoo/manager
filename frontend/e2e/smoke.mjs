@@ -972,8 +972,55 @@ async function main() {
     ok('左侧品牌与右侧内容垂直居中，头像圆角与左侧按钮一致，点击弹出人员信息');
   });
 
+  await step('张伟：任务大厅浏览悬赏卡片、查看详情接榜与天骄榜排名', async () => {
+    await page.goto(`${BASE}/task-hall`, { waitUntil: 'networkidle' });
+    await page.locator('.hall-card:not(.hall-card-skeleton)').first().waitFor({ state: 'visible', timeout: 10000 });
+    const hallCards = page.locator('.hall-card:not(.hall-card-skeleton)');
+    if ((await hallCards.count()) < 10) {
+      throw new Error(`任务大厅应展示悬赏卡片，实际 ${await hallCards.count()} 张`);
+    }
+    const rankRows = page.locator('.hall-rank-row');
+    if ((await rankRows.count()) < 5) {
+      throw new Error('天骄榜应展示排名列表');
+    }
+    if ((await page.locator('.hall-rank-row.me').count()) !== 1) {
+      throw new Error('天骄榜应高亮当前登录者的排名');
+    }
+    await expectText(page.locator('.hall-hero'), '任务大厅');
+    await expectText(page.locator('.hall-board'), '天骄榜');
+    await shot('20-task-hall.png');
+
+    // 点击卡片查看详情并接榜
+    const firstCard = hallCards.first();
+    const claimedTitle = (await firstCard.locator('.hall-card-title').innerText()).trim();
+    await firstCard.click();
+    const hallDrawer = page.locator('.hall-drawer-content');
+    // 防止与顶部测试步骤中的抽屉重名状态
+    await page.waitForTimeout(120);
+    await hallDrawer.waitFor({ state: 'visible', timeout: 5000 });
+    await expectText(hallDrawer, claimedTitle);
+    await expectText(hallDrawer, '试炼要求');
+    await hallDrawer.locator('.hall-claim-btn').click();
+    await hallDrawer.locator('.hall-claimed-note').waitFor({ state: 'visible', timeout: 8000 });
+    await expectText(hallDrawer.locator('.hall-drawer-footer'), '已接榜');
+    await shot('21-task-hall-detail.png');
+    await hallDrawer.locator('.hall-drawer-close').click();
+    await hallDrawer.waitFor({ state: 'hidden', timeout: 5000 });
+
+    // 我的接榜筛选可看到刚接下的任务
+    await page.locator('.hall-filter-tab').filter({ hasText: '我的接榜' }).click();
+    await expectText(page.locator('.hall-cards-grid'), claimedTitle);
+    await page.locator('.hall-filter-tab').filter({ hasText: '可接榜' }).click();
+    if ((await page.locator('.hall-cards-grid .hall-card-title').allInnerTexts()).some((t) => t.trim() === claimedTitle)) {
+      throw new Error('接榜后该任务不应继续出现在可接榜列表');
+    }
+    ok('任务大厅卡片、详情接榜、我的接榜筛选与天骄榜正常');
+  });
+
   await step('张伟：退出登录并重新选择员工登录', async () => {
+    await page.goto(`${BASE}/topology`, { waitUntil: 'networkidle' });
     const avatar = page.locator('.profilewrap .avatar');
+    await avatar.waitFor({ state: 'visible', timeout: 8000 });
     await avatar.click();
     const profilePop = page.locator('.profile-pop.open');
     await profilePop.getByRole('button', { name: '退出登录' }).click();

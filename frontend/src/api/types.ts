@@ -477,3 +477,70 @@ export interface HrWorkflowEventNode {
   actorName: string | null;
   occurredAt: string;
 }
+
+export type TaskHallStatus = 'OPEN' | 'CLAIMED' | 'DONE';
+export type TaskHallRarity = 'TIAN' | 'DI' | 'XUAN' | 'HUANG';
+
+export interface TaskHallTaskResponse {
+  id: number;
+  title: string;
+  summary: string;
+  description: string;
+  requirements: string[];
+  category: string;
+  categoryLabel: string;
+  rarity: TaskHallRarity;
+  rarityLabel: string;
+  rewardPoints: number;
+  rewardTitle: string | null;
+  deadline: string;
+  remainingDays: number;
+  status: TaskHallStatus;
+  statusLabel: string;
+  issuerName: string;
+  claimerId: number | null;
+  claimerName: string | null;
+  claimedAt: string | null;
+  completedAt: string | null;
+  claimedByMe: boolean;
+  claimable: boolean;
+}
+
+export interface TaskHallRankingResponse {
+  rank: number;
+  employeeId: number;
+  name: string;
+  employeeTitle: string;
+  points: number;
+  completedTasks: number;
+  streakDays: number;
+  honorTitle: string;
+  isMe: boolean;
+}
+
+export interface TaskHallStatsResponse {
+  totalCount: number;
+  openCount: number;
+  claimedCount: number;
+  doneCount: number;
+  openRewardPoints: number;
+}
+
+export interface TaskHallMeResponse {
+  employeeId: number;
+  name: string;
+  rank: number;
+  points: number;
+  completedTasks: number;
+  streakDays: number;
+  honorTitle: string;
+  claimedCount: number;
+  inProgressCount: number;
+}
+
+export interface TaskHallOverviewResponse {
+  tasks: TaskHallTaskResponse[];
+  rankings: TaskHallRankingResponse[];
+  stats: TaskHallStatsResponse;
+  me: TaskHallMeResponse;
+}
