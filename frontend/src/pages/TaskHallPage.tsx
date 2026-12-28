@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { App, Button, Drawer, Empty, Skeleton } from 'antd';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { App, Button, Drawer, Empty, Pagination, Skeleton } from 'antd';
 import {
   ArrowRightOutlined,
   CheckCircleFilled,
@@ -50,6 +50,9 @@ export default function TaskHallPage() {
   const [keyword, setKeyword] = useState('');
   const [detailId, setDetailId] = useState<number | null>(null);
   const [claiming, setClaiming] = useState(false);
+  const [page, setPage] = useState(1);
+  const [columns, setColumns] = useState(3);
+  const gridAreaRef = useRef<HTMLDivElement | null>(null);
 
   const load = useCallback(async (showLoading = true) => {
     if (showLoading) setLoading(true);
@@ -67,6 +70,23 @@ export default function TaskHallPage() {
   useEffect(() => {
     void load();
   }, [load, version]);
+
+  useEffect(() => {
+    const el = gridAreaRef.current;
+    if (!el) return;
+    const updateColumns = () => {
+      const width = el.getBoundingClientRect().width;
+      setColumns(Math.max(1, Math.floor((width + 14) / (258 + 14))));
+    };
+    updateColumns();
+    const observer = new ResizeObserver(updateColumns);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
+  useEffect(() => {
+    setPage(1);
+  }, [filter, category, keyword]);
 
   const categories = useMemo(() => {
     const seen = new Map<string, string>();
@@ -100,6 +120,16 @@ export default function TaskHallPage() {
       return true;
     });
   }, [data, filter, category, keyword]);
+
+  const pageSize = Math.max(1, columns * 3);
+  const totalPages = Math.max(1, Math.ceil(visibleTasks.length / pageSize));
+  const safePage = Math.min(page, totalPages);
+  const pagedTasks = visibleTasks.slice((safePage - 1) * pageSize, safePage * pageSize);
+  const showPagination = visibleTasks.length > pageSize;
+
+  useEffect(() => {
+    if (page > totalPages) setPage(totalPages);
+  }, [page, totalPages]);
 
   const detailTask = useMemo(
     () => data?.tasks.find((task) => task.id === detailId) ?? null,
@@ -241,6 +271,7 @@ export default function TaskHallPage() {
             ))}
           </div>
 
+          <div className="hall-cards-area" ref={gridAreaRef}>
           {loading && !data ? (
             <div className="hall-cards-grid">
               {[0, 1, 2, 3].map((item) => (
@@ -263,7 +294,7 @@ export default function TaskHallPage() {
             </div>
           ) : (
             <div className="hall-cards-grid">
-              {visibleTasks.map((task) => (
+              {pagedTasks.map((task) => (
                 <article
                   key={task.id}
                   className={`hall-card rarity-${task.rarity.toLowerCase()} status-${task.status.toLowerCase()}${detailId === task.id ? ' active' : ''}`}
@@ -322,6 +353,22 @@ export default function TaskHallPage() {
               ))}
             </div>
           )}
+          {showPagination && (
+            <div className="hall-pagination">
+              <Pagination
+                current={safePage}
+                pageSize={pageSize}
+                total={visibleTasks.length}
+                showSizeChanger={false}
+                showTotal={(total, range) => `第 ${range[0]}-${range[1]} 桩 / 共 ${total} 桩悬赏`}
+                onChange={(nextPage) => {
+                  setPage(nextPage);
+                  gridAreaRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                }}
+              />
+            </div>
+          )}
+          </div>
         </main>
 
         <aside className="hall-aside">

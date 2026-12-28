@@ -423,10 +423,31 @@ body.theme-dark .hall-category-chip.active {
 
 /* ---------------------------------------------------------------- 悬赏卡片 */
 
+.hall-cards-area {
+  min-width: 0;
+}
+
 .hall-cards-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(258px, 1fr));
   gap: 14px;
+}
+
+.hall-pagination {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 16px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--hall-card-bg);
+  border: 1px solid var(--hall-border);
+  box-shadow: 0 4px 16px rgba(46, 80, 115, 0.06);
+}
+
+.hall-pagination .ant-pagination-total-text {
+  margin-right: auto;
+  color: var(--ink3);
+  font-size: 12px;
 }
 
 .hall-card {
@@ -442,11 +463,10 @@ body.theme-dark .hall-category-chip.active {
   cursor: pointer;
   overflow: hidden;
   outline: none;
-  transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease;
+  transition: box-shadow 0.18s ease, border-color 0.18s ease;
 }
 
 .hall-card:hover {
-  transform: translateY(-2px);
   border-color: var(--hall-gold-line);
   box-shadow: 0 16px 34px rgba(46, 80, 115, 0.15);
 }

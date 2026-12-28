@@ -976,8 +976,16 @@ async function main() {
     await page.goto(`${BASE}/task-hall`, { waitUntil: 'networkidle' });
     await page.locator('.hall-card:not(.hall-card-skeleton)').first().waitFor({ state: 'visible', timeout: 10000 });
     const hallCards = page.locator('.hall-card:not(.hall-card-skeleton)');
-    if ((await hallCards.count()) < 10) {
-      throw new Error(`任务大厅应展示悬赏卡片，实际 ${await hallCards.count()} 张`);
+    const cardCount = await hallCards.count();
+    if (cardCount < 6 || cardCount > 12) {
+      throw new Error(`任务大厅首屏应展示最多三行悬赏卡片，实际 ${cardCount} 张`);
+    }
+    const cardRowTops = await hallCards.evaluateAll((els) => Array.from(new Set(els.map((el) => Math.round(el.getBoundingClientRect().top)))));
+    if (cardRowTops.length > 3) {
+      throw new Error(`悬赏卡片首屏不应超过三行，实际 ${cardRowTops.length} 行`);
+    }
+    if ((await page.locator('.hall-pagination').count()) !== 1) {
+      throw new Error('悬赏超过三行时应显示底部分页');
     }
     const rankRows = page.locator('.hall-rank-row');
     if ((await rankRows.count()) < 5) {
@@ -988,6 +996,26 @@ async function main() {
     }
     await expectText(page.locator('.hall-hero'), '任务大厅');
     await expectText(page.locator('.hall-board'), '天骄榜');
+
+    // 鼠标悬停卡片不应发生位移
+    const firstCardBoxBefore = await hallCards.first().boundingBox();
+    await hallCards.first().hover();
+    await page.waitForTimeout(220);
+    const firstCardBoxAfter = await hallCards.first().boundingBox();
+    if (!firstCardBoxBefore || !firstCardBoxAfter || Math.abs(firstCardBoxAfter.y - firstCardBoxBefore.y) > 0.5) {
+      throw new Error(`悬停卡片不应上下位移：${JSON.stringify({ before: firstCardBoxBefore, after: firstCardBoxAfter })}`);
+    }
+
+    // 分页翻到第二页
+    await page.locator('.hall-pagination .ant-pagination-item-2').click();
+    await page.waitForTimeout(200);
+    const secondPageCount = await hallCards.count();
+    if (secondPageCount === 0 || secondPageCount >= cardCount) {
+      throw new Error(`第二页应展示剩余悬赏卡片，实际 ${secondPageCount} 张`);
+    }
+    await page.locator('.hall-pagination .ant-pagination-item-1').click();
+    await page.waitForTimeout(200);
+    await page.mouse.move(10, 10);
     await shot('20-task-hall.png');
 
     // 点击卡片查看详情并接榜
