@@ -358,9 +358,9 @@ body {
 .req-filter-group .req-filter-project,
 .req-filter-group .req-filter-status,
 .req-filter-group .req-filter-search {
-  flex: 1.2 1 160px;
-  min-width: 160px;
-  max-width: 200px;
+  flex: 1.2 1 210px;
+  min-width: 210px;
+  max-width: 232px;
 }
 
 .req-filter-group .req-filter-priority {
