@@ -161,6 +161,13 @@ export default function EmployeeWorkflowTopologyPage() {
   const dragRef = useRef<{ x: number; y: number; ox: number; oy: number } | null>(null);
   const ticksRef = useRef<HTMLDivElement | null>(null);
   const tickDragRef = useRef<{ start: number; cur: number } | null>(null);
+  const empListRef = useRef<HTMLDivElement | null>(null);
+
+  // 打开员工切换浮层时把当前选中的员工滚动到可见位置
+  useEffect(() => {
+    if (!empOpen || empList.length === 0) return;
+    empListRef.current?.querySelector<HTMLElement>('.emp-item.on')?.scrollIntoView({ block: 'nearest' });
+  }, [empOpen, empList]);
 
   useEffect(() => {
     taskIdRef.current = taskId;
@@ -909,18 +916,28 @@ export default function EmployeeWorkflowTopologyPage() {
                 title="切换要查看的员工"
                 aria-expanded={empOpen}
                 onClick={() => {
-                  setEmpOpen((open) => !open);
+                  const next = !empOpen;
+                  setEmpOpen(next);
+                  if (next) setEmpQuery('');
                   setTaskOpen(false);
                 }}
               >
-                <span className="topology-icon"><ApartmentOutlined /></span>
-                <span className="stack">
+                <span className="hicon"><span className="topology-icon"><ApartmentOutlined /></span></span>
+                <span className="hstack">
                   <span className="lab">查看员工</span>
                   <span className="val">
-                    {workflow ? `${workflow.employee.name} · ${workflow.employee.employeeNo}` : '加载中…'}
+                    {workflow ? (
+                      <>
+                        <b>{workflow.employee.name}</b>
+                        <i />
+                        <span className="no">{workflow.employee.employeeNo}</span>
+                      </>
+                    ) : (
+                      '加载中…'
+                    )}
                   </span>
                 </span>
-                <span className="chev">▾</span>
+                <span className="chev"><DownOutlined /></span>
               </button>
               {empOpen && (
                 <div className="emp-pop" role="dialog" aria-label="选择员工">
@@ -934,7 +951,7 @@ export default function EmployeeWorkflowTopologyPage() {
                       onChange={(event) => setEmpQuery(event.target.value)}
                     />
                   </div>
-                  <div className="emp-list">
+                  <div className="emp-list" ref={empListRef}>
                     {empList.length === 0 && <div className="emp-empty">{empQuery ? '没有匹配的员工' : '加载中…'}</div>}
                     {empList.map((emp) => (
                       <button
@@ -960,11 +977,23 @@ export default function EmployeeWorkflowTopologyPage() {
             </div>
           ) : (
             <div className="hchip static" title="当前登录员工的工作流">
-              <span className="topology-icon"><ApartmentOutlined /></span>
-              <span className="stack">
+              <span className="hicon"><span className="topology-icon"><ApartmentOutlined /></span></span>
+              <span className="hstack">
                 <span className="lab">当前员工</span>
                 <span className="val">
-                  {workflow ? `${workflow.employee.name} · ${workflow.employee.employeeNo}` : `${currentUser.name} · ${currentUser.employeeNo}`}
+                  {workflow ? (
+                    <>
+                      <b>{workflow.employee.name}</b>
+                      <i />
+                      <span className="no">{workflow.employee.employeeNo}</span>
+                    </>
+                  ) : (
+                    <>
+                      <b>{currentUser.name}</b>
+                      <i />
+                      <span className="no">{currentUser.employeeNo}</span>
+                    </>
+                  )}
                 </span>
               </span>
             </div>
@@ -972,9 +1001,13 @@ export default function EmployeeWorkflowTopologyPage() {
 
           <span className="hchip static" title="后端实时连接 WSL Ubuntu 的 PostgreSQL 主库">
             <span className="sdot" />
-            <span className="stack">
+            <span className="hstack">
               <span className="lab">数据源</span>
-              <span className="val">PostgreSQL · 实时</span>
+              <span className="val">
+                <b>PostgreSQL</b>
+                <i />
+                <span className="live">实时</span>
+              </span>
             </span>
           </span>
 
