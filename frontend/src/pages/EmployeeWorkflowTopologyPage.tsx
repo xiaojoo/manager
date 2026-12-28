@@ -75,6 +75,14 @@ interface DayTick {
 /** 时间轴展示最近 14 天（含今天），点击或拖动选择日期区间作为真实筛选条件 */
 const TICK_DAYS = 14;
 
+type PriorityKey = 'urgent' | 'high' | 'normal';
+const PRIORITIES: PriorityKey[] = ['urgent', 'high', 'normal'];
+const PRIORITY_META: Record<PriorityKey, { label: string; color: string; cls: string }> = {
+  urgent: { label: '紧急', color: '#ec5a8a', cls: 'h' },
+  high: { label: '高优', color: '#f5a13d', cls: 'm' },
+  normal: { label: '常规', color: '#2f7fe0', cls: 'l' },
+};
+
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
 
 const pillClass = (status: string) => {
@@ -132,8 +140,9 @@ export default function EmployeeWorkflowTopologyPage() {
   const [offset, setOffset] = useState({ x: 0, y: 0 });
   const [panning, setPanning] = useState(false);
   const [canvasSize, setCanvasSize] = useState({ w: 1280, h: 500 });
-  const [hoverBar, setHoverBar] = useState<number | null>(null);
   const [band, setBand] = useState<{ left: number; width: number; days: number } | null>(null);
+  const [barTip, setBarTip] = useState<{ index: number; key: PriorityKey } | null>(null);
+  const [tipPos, setTipPos] = useState<{ left: number; top: number; arrowLeft: number | null; mode: 'above' | 'side' } | null>(null);
 
   /* ------------------------------- 浮层与提示 ------------------------------- */
   const [empOpen, setEmpOpen] = useState(false);
@@ -162,6 +171,8 @@ export default function EmployeeWorkflowTopologyPage() {
   const ticksRef = useRef<HTMLDivElement | null>(null);
   const tickDragRef = useRef<{ start: number; cur: number } | null>(null);
   const empListRef = useRef<HTMLDivElement | null>(null);
+  const plotRef = useRef<HTMLDivElement | null>(null);
+  const tipRef = useRef<HTMLDivElement | null>(null);
 
   // 打开员工切换浮层时把当前选中的员工滚动到可见位置
   useEffect(() => {
@@ -262,6 +273,11 @@ export default function EmployeeWorkflowTopologyPage() {
       .finally(() => { if (alive) setChartLoading(false); });
     return () => { alive = false; };
   }, [refreshTick]);
+
+  // 图表数据刷新或时间筛选变化后，收起已点开的色块气泡
+  useEffect(() => {
+    setBarTip(null);
+  }, [reqs, timeRange]);
 
   useEffect(() => {
     let alive = true;
@@ -788,9 +804,88 @@ export default function EmployeeWorkflowTopologyPage() {
     return { buckets, totals, step, maxY, lastActive, yTicks: [maxY, maxY - step, maxY - step * 2, maxY - step * 3, 0] };
   }, [reqs]);
 
-  const activeBar = hoverBar ?? (chart.lastActive >= 0 ? chart.lastActive : 9);
-  const activeBucket = chart.buckets[clamp(activeBar, 0, 9)];
-  const activeTotal = activeBucket.urgent + activeBucket.high + activeBucket.normal;
+  const tipBucket = barTip ? chart.buckets[clamp(barTip.index, 0, 9)] : null;
+  const tipCount = barTip && tipBucket ? tipBucket[barTip.key] : 0;
+  const tipTotal = tipBucket ? tipBucket.urgent + tipBucket.high + tipBucket.normal : 0;
+  const tipPct = tipTotal > 0 ? Math.round((tipCount / tipTotal) * 100) : 0;
+
+  // 气泡按被点击的柱/色块真实位置定位：优先浮在整柱正上方；放不下时放到图表顶部的空位（左/右侧），
+  // 再不行就贴着色块侧边居中；每个候选位置都会避开所有已有色块，保证气泡不遮住任何柱子
+  useLayoutEffect(() => {
+    if (!barTip) {
+      setTipPos(null);
+      return undefined;
+    }
+    const plot = plotRef.current;
+    if (!plot) return undefined;
+    const place = () => {
+      const sel = plot.querySelector<HTMLElement>('.sg.on');
+      const tip = tipRef.current;
+      if (!sel || !tip) return;
+      const pr = plot.getBoundingClientRect();
+      const sr = sel.getBoundingClientRect();
+      const bar = sel.closest<HTMLElement>('.cb');
+      const br = (bar ?? sel).getBoundingClientRect();
+      const tw = tip.offsetWidth;
+      const th = tip.offsetHeight;
+      const gap = 6;
+      const pad = 2;
+      const barLeft = br.left - pr.left;
+      const barRight = br.right - pr.left;
+      const barTop = br.top - pr.top;
+      const barCenterX = (barLeft + barRight) / 2;
+      const segCenterX = sr.left + sr.width / 2 - pr.left;
+      const segCenterY = sr.top + sr.height / 2 - pr.top;
+      const segs = Array.from(plot.querySelectorAll<HTMLElement>('.sg')).map((el) => {
+        const r = el.getBoundingClientRect();
+        return {
+          left: r.left - pr.left,
+          top: r.top - pr.top,
+          right: r.right - pr.left,
+          bottom: r.bottom - pr.top,
+        };
+      });
+      const hits = (left: number, top: number) => segs.some((s) => (
+        left < s.right + 1 && left + tw > s.left - 1 && top < s.bottom + 1 && top + th > s.top - 1
+      ));
+      type Pos = { mode: 'above' | 'side'; left: number; top: number; arrowLeft: number | null };
+      const half = tw / 2;
+      const centerX = clamp(barCenterX, half + pad, Math.max(half + pad, pr.width - half - pad));
+      const tryAbove = (): Pos | null => {
+        if (barTop < th + gap + pad) return null;
+        const top = barTop - gap - th;
+        if (hits(centerX - half, top)) return null;
+        return { mode: 'above', left: centerX, top, arrowLeft: clamp(segCenterX - (centerX - half), 14, tw - 14) };
+      };
+      const trySide = (side: 'left' | 'right', top: number): Pos | null => {
+        const maxLeft = Math.max(pad, pr.width - tw - pad);
+        const left = side === 'left'
+          ? clamp(barLeft - gap - tw, pad, maxLeft)
+          : clamp(barRight + gap, pad, maxLeft);
+        if (hits(left, top)) return null;
+        return { mode: 'side', left, top, arrowLeft: null };
+      };
+      const topY = pad;
+      const sideY = clamp(segCenterY - th / 2, pad, Math.max(pad, pr.height - th - pad));
+      const candidates: Array<() => Pos | null> = [
+        tryAbove,
+        () => trySide('left', topY),
+        () => trySide('right', topY),
+        () => trySide('left', sideY),
+        () => trySide('right', sideY),
+      ];
+      let pos: Pos | null = null;
+      for (const make of candidates) {
+        pos = make();
+        if (pos) break;
+      }
+      setTipPos(pos ?? { mode: 'above', left: centerX, top: Math.max(pad, barTop - gap - th), arrowLeft: null });
+    };
+    place();
+    const observer = new ResizeObserver(place);
+    observer.observe(plot);
+    return () => observer.disconnect();
+  }, [barTip, chart.buckets]);
 
   const project = task ? projects.find((item) => item.id === task.projectId) : undefined;
   const role = project?.myRole ?? null;
@@ -1432,7 +1527,7 @@ export default function EmployeeWorkflowTopologyPage() {
                       </div>
                       <div className="tools">
                         <button type="button" title="刷新图表" onClick={onRefresh}><ReloadOutlined /></button>
-                        <button type="button" title="图表说明" onClick={() => toast('按近 10 天创建的需求统计，颜色区分紧急 / 高优 / 常规')}>
+                        <button type="button" title="图表说明" onClick={() => toast('按近 10 天创建的需求统计；点击柱内色块查看该优先级的具体数量，鼠标移开即隐藏')}>
                           <EllipsisOutlined />
                         </button>
                       </div>
@@ -1448,35 +1543,83 @@ export default function EmployeeWorkflowTopologyPage() {
                         <div className="yaxis">
                           {chart.yTicks.map((value) => <span key={value}>{value}</span>)}
                         </div>
-                        <div className="plot">
+                        <div className="plot" ref={plotRef}>
                           <div className="glines"><i /><i /><i /><i /><i /></div>
-                          <div className="bars" onMouseLeave={() => setHoverBar(null)}>
-                            {chart.buckets.map((bucket, index) => (
-                              <div
-                                className={`cb${timeRange && !(bucket.key >= timeRange.start && bucket.key <= timeRange.end) ? ' off' : ''}`}
-                                key={bucket.key}
-                                title={`${bucket.date} · 新增 ${bucket.urgent + bucket.high + bucket.normal}`}
-                                onMouseEnter={() => setHoverBar(index)}
-                              >
-                                <div className="sg h" style={{ height: `${(bucket.urgent / chart.maxY) * 100}%` }} />
-                                <div className="sg m" style={{ height: `${(bucket.high / chart.maxY) * 100}%` }} />
-                                <div className="sg l" style={{ height: `${(bucket.normal / chart.maxY) * 100}%` }} />
-                              </div>
-                            ))}
-                          </div>
                           <div
-                            className="ctip"
-                            style={{ left: `${clamp((activeBar + 0.5) * 10 - 11, 2, 74)}%` }}
+                            className={`bars${chartLoading ? ' loading' : ''}`}
+                            onMouseLeave={() => setBarTip(null)}
+                            onClick={(event) => {
+                              if (!(event.target as HTMLElement).closest('.sg')) setBarTip(null);
+                            }}
                           >
-                            <div className="w">
-                              <LineChartOutlined />
-                              <span>{activeBucket.date} · 新增需求</span>
-                            </div>
-                            <div className="big">{chartLoading ? '—' : activeTotal}</div>
-                            <div className="sm">
-                              紧急 {activeBucket.urgent} · 高优 {activeBucket.high} · 常规 {activeBucket.normal}
-                            </div>
+                            {chart.buckets.map((bucket, index) => {
+                              const off = !!timeRange && !(bucket.key >= timeRange.start && bucket.key <= timeRange.end);
+                              return (
+                                <div className={`cb${off ? ' off' : ''}`} key={bucket.key} data-date={bucket.date}>
+                                  {PRIORITIES.map((key) => {
+                                    const count = bucket[key];
+                                    if (count <= 0) return null;
+                                    const meta = PRIORITY_META[key];
+                                    const selected = barTip != null && barTip.index === index && barTip.key === key;
+                                    return (
+                                      <button
+                                        type="button"
+                                        key={key}
+                                        className={`sg ${meta.cls}${selected ? ' on' : ''}`}
+                                        style={{ height: `${(count / chart.maxY) * 100}%` }}
+                                        aria-label={`${bucket.date} ${meta.label} ${count} 个需求`}
+                                        aria-pressed={selected}
+                                        aria-describedby={selected ? 'throughput-tip' : undefined}
+                                        onClick={(event) => {
+                                          event.stopPropagation();
+                                          setTipPos(null);
+                                          setBarTip((current) => (
+                                            current != null && current.index === index && current.key === key
+                                              ? null
+                                              : { index, key }
+                                          ));
+                                        }}
+                                        onMouseLeave={() => {
+                                          setBarTip((current) => (
+                                            current != null && current.index === index && current.key === key ? null : current
+                                          ));
+                                        }}
+                                      />
+                                    );
+                                  })}
+                                </div>
+                              );
+                            })}
                           </div>
+                          {barTip && tipBucket && tipCount > 0 && (
+                            <div
+                              className={`ctip${tipPos?.mode === 'side' ? ' side' : ''}`}
+                              id="throughput-tip"
+                              role="tooltip"
+                              ref={tipRef}
+                              key={`${barTip.index}-${barTip.key}`}
+                              title={`当日合计 ${tipTotal} 个`}
+                              style={{
+                                left: tipPos ? `${tipPos.left}px` : 0,
+                                top: tipPos ? `${tipPos.top}px` : 0,
+                                transform: tipPos?.mode === 'above' ? 'translateX(-50%)' : undefined,
+                                visibility: tipPos ? 'visible' : 'hidden',
+                                ...(tipPos?.arrowLeft != null
+                                  ? { ['--arrow-left' as string]: `${tipPos.arrowLeft}px` }
+                                  : {}),
+                              }}
+                            >
+                              <div className="w">
+                                <i style={{ background: PRIORITY_META[barTip.key].color }} />
+                                <span>{tipBucket.date} · {PRIORITY_META[barTip.key].label}</span>
+                              </div>
+                              <div className="big">
+                                <b>{tipCount}</b>
+                                <span className="unit">个需求</span>
+                                <span className="share">占当日 {tipPct}%</span>
+                              </div>
+                            </div>
+                          )}
                         </div>
                       </div>
                       <div className="xaxis">

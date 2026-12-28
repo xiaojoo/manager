@@ -446,6 +446,63 @@ async function main() {
     ok('重置清除时间筛选，画布与任务表恢复全量');
   });
 
+  await step('管理员：需求吞吐点击色块才显示对应优先级气泡，移开即隐藏', async () => {
+    const chart = page.locator('.chartcard');
+    const tip = page.locator('.ctip');
+    const overlaps = (a, b) => !(a.y + a.height <= b.y + 0.5 || a.y >= b.y + b.height - 0.5
+      || a.x + a.width <= b.x + 0.5 || a.x >= b.x + b.width - 0.5);
+    if (await tip.count() !== 0) throw new Error('初始不应显示需求吞吐气泡');
+
+    const bar1227 = chart.locator('.bars .cb[data-date="12/27"]');
+    await bar1227.locator('.sg.m').hover();
+    await page.waitForTimeout(220);
+    if (await tip.count() !== 0) throw new Error('仅悬停色块不应显示气泡');
+
+    await bar1227.locator('.sg.m').click();
+    await expectText(tip, '12/27 · 高优');
+    await expectText(tip.locator('.big b'), '1');
+    await expectText(tip, '占当日 50%');
+    let tb = await tip.boundingBox();
+    let sb = await bar1227.locator('.sg.m').boundingBox();
+    if (!tb || !sb || overlaps(tb, sb)) throw new Error('气泡不应遮挡被点击的高优色块');
+    const chartBox = await chart.boundingBox();
+    if (!chartBox || tb.x < chartBox.x || tb.x + tb.width > chartBox.x + chartBox.width
+      || tb.y < chartBox.y || tb.y + tb.height > chartBox.y + chartBox.height) {
+      throw new Error('气泡应完整落在需求吞吐卡片内');
+    }
+
+    await bar1227.locator('.sg.l').click();
+    await expectText(tip, '12/27 · 常规');
+    await expectText(tip.locator('.big b'), '1');
+    await expectText(tip, '占当日 50%');
+
+    const bar1224 = chart.locator('.bars .cb[data-date="12/24"]');
+    await bar1224.locator('.sg.m').click();
+    await expectText(tip, '12/24 · 高优');
+    await expectText(tip.locator('.big b'), '1');
+    await expectText(tip, '占当日 33%');
+    tb = await tip.boundingBox();
+    const segBoxes = await chart.locator('.bars .sg').evaluateAll((els) => els.map((el) => {
+      const r = el.getBoundingClientRect();
+      return { x: r.x, y: r.y, width: r.width, height: r.height };
+    }));
+    if (!tb || segBoxes.some((s) => overlaps(tb, s))) throw new Error('高柱气泡不应遮挡任何柱形色块');
+    await shot('10c-workflow-throughput-tip.png');
+
+    await page.locator('.chartcard .panel-head .ttl').hover();
+    await page.waitForFunction(() => !document.querySelector('.ctip'), null, { timeout: 5000 });
+    ok('悬停不显示气泡；点击高优/常规色块显示该颜色数量与当日占比，气泡不遮挡柱形，鼠标移开即隐藏');
+
+    const bar1220 = chart.locator('.bars .cb[data-date="12/20"]');
+    await bar1220.locator('.sg.h').click();
+    await expectText(tip, '12/20 · 紧急');
+    await expectText(tip.locator('.big b'), '1');
+    await expectText(tip, '占当日 100%');
+    await bar1220.locator('.sg.h').click();
+    await page.waitForFunction(() => !document.querySelector('.ctip'), null, { timeout: 5000 });
+    ok('点击紧急色块显示紧急数量与占比；再次点击同色块收起气泡');
+  });
+
   await step('赵敏：登记代码变更，下钻提交、文件与代码差异', async () => {
     await openDelivery('ZHAOMIN');
     await graph.locator('.tcard[data-card="code"]').click();
