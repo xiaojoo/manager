@@ -355,24 +355,20 @@ body {
   min-width: 0;
 }
 
-.req-filter-group .req-filter-project {
-  flex: 1.2 1 160px;
-  min-width: 150px;
+.req-filter-group .req-filter-project,
+.req-filter-group .req-filter-search {
+  flex: 1.2 1 180px;
+  min-width: 160px;
 }
 
 .req-filter-group .req-filter-status {
-  flex: 1.25 1 150px;
-  min-width: 140px;
+  flex: 1.15 1 140px;
+  min-width: 130px;
 }
 
 .req-filter-group .req-filter-priority {
-  flex: 0.65 1 96px;
-  min-width: 92px;
-}
-
-.req-filter-group .req-filter-search {
-  flex: 1.8 1 214px;
-  min-width: 190px;
+  flex: 0.65 1 86px;
+  min-width: 84px;
 }
 
 .req-filter-group > span {

@@ -293,7 +293,7 @@ export default function RequirementsPage() {
           </div>
           <div className="req-actions">
             <Select
-              style={{ width: 128 }}
+              style={{ width: 164 }}
               value={filters.sort}
               onChange={(value) => updateFilter({ sort: value })}
               options={[

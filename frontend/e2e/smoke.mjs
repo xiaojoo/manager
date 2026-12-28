@@ -168,11 +168,18 @@ async function main() {
         status: width('.req-filter-status'),
         priority: width('.req-filter-priority'),
         search: width('.req-filter-search'),
+        sort: width('.req-actions .ant-select'),
         toolbarHeight: Math.round(document.querySelector('.req-toolbar')?.getBoundingClientRect().height ?? 0),
       };
     });
-    if (filterWidths.project <= 160 || filterWidths.status <= 150 || filterWidths.search <= 214 || filterWidths.toolbarHeight > 40) {
+    if (filterWidths.project <= 160 || filterWidths.status <= 140 || filterWidths.toolbarHeight > 40) {
       throw new Error(`筛选输入框应随视口自适应加宽并保持单行：${JSON.stringify(filterWidths)}`);
+    }
+    if (Math.abs(filterWidths.project - filterWidths.search) > 1) {
+      throw new Error(`搜索框应与全部项目筛选框等宽：${JSON.stringify(filterWidths)}`);
+    }
+    if (filterWidths.sort < 160) {
+      throw new Error(`排序筛选应加宽以完整展示截止日期选项：${JSON.stringify(filterWidths)}`);
     }
     const userSelectTitle = await userSelect.locator('.ant-select-content').getAttribute('title');
     if (userSelectTitle !== null) {
