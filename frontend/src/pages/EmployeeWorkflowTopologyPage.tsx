@@ -809,7 +809,7 @@ export default function EmployeeWorkflowTopologyPage() {
   const tipTotal = tipBucket ? tipBucket.urgent + tipBucket.high + tipBucket.normal : 0;
   const tipPct = tipTotal > 0 ? Math.round((tipCount / tipTotal) * 100) : 0;
 
-  // 气泡按被点击的柱/色块真实位置定位：优先浮在整柱正上方；放不下时放到图表顶部的空位（左/右侧），
+  // 气泡按悬停的柱/色块真实位置定位：优先浮在整柱正上方；放不下时放到图表顶部的空位（左/右侧），
   // 再不行就贴着色块侧边居中；每个候选位置都会避开所有已有色块，保证气泡不遮住任何柱子
   useLayoutEffect(() => {
     if (!barTip) {
@@ -1527,7 +1527,7 @@ export default function EmployeeWorkflowTopologyPage() {
                       </div>
                       <div className="tools">
                         <button type="button" title="刷新图表" onClick={onRefresh}><ReloadOutlined /></button>
-                        <button type="button" title="图表说明" onClick={() => toast('按近 10 天创建的需求统计；点击柱内色块查看该优先级的具体数量，鼠标移开即隐藏')}>
+                        <button type="button" title="图表说明" onClick={() => toast('按近 10 天创建的需求统计；悬停柱内色块查看该优先级的具体数量，鼠标移开即隐藏')}>
                           <EllipsisOutlined />
                         </button>
                       </div>
@@ -1548,9 +1548,6 @@ export default function EmployeeWorkflowTopologyPage() {
                           <div
                             className={`bars${chartLoading ? ' loading' : ''}`}
                             onMouseLeave={() => setBarTip(null)}
-                            onClick={(event) => {
-                              if (!(event.target as HTMLElement).closest('.sg')) setBarTip(null);
-                            }}
                           >
                             {chart.buckets.map((bucket, index) => {
                               const off = !!timeRange && !(bucket.key >= timeRange.start && bucket.key <= timeRange.end);
@@ -1568,18 +1565,21 @@ export default function EmployeeWorkflowTopologyPage() {
                                         className={`sg ${meta.cls}${selected ? ' on' : ''}`}
                                         style={{ height: `${(count / chart.maxY) * 100}%` }}
                                         aria-label={`${bucket.date} ${meta.label} ${count} 个需求`}
-                                        aria-pressed={selected}
                                         aria-describedby={selected ? 'throughput-tip' : undefined}
-                                        onClick={(event) => {
-                                          event.stopPropagation();
+                                        onMouseEnter={() => {
                                           setTipPos(null);
-                                          setBarTip((current) => (
-                                            current != null && current.index === index && current.key === key
-                                              ? null
-                                              : { index, key }
-                                          ));
+                                          setBarTip({ index, key });
                                         }}
                                         onMouseLeave={() => {
+                                          setBarTip((current) => (
+                                            current != null && current.index === index && current.key === key ? null : current
+                                          ));
+                                        }}
+                                        onFocus={() => {
+                                          setTipPos(null);
+                                          setBarTip({ index, key });
+                                        }}
+                                        onBlur={() => {
                                           setBarTip((current) => (
                                             current != null && current.index === index && current.key === key ? null : current
                                           ));
