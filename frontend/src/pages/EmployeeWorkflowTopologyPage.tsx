@@ -36,6 +36,7 @@ import type {
   WorkflowTaskNode,
 } from '../api/types';
 import { useAuth } from '../auth/AuthContext';
+import { useTheme } from '../theme/ThemeContext';
 import WorkflowNodeDrawer from './WorkflowNodeDrawer';
 import {
   STAGE_HEIGHT,
@@ -137,13 +138,7 @@ export default function EmployeeWorkflowTopologyPage() {
   const [query, setQuery] = useState('');
   const [zoneFilter, setZoneFilter] = useState<ZoneKey>('all');
   const [paused, setPaused] = useState(false);
-  const [theme, setTheme] = useState<'light' | 'dark'>(() => {
-    try {
-      return window.localStorage.getItem('manager.topologyTheme') === 'dark' ? 'dark' : 'light';
-    } catch {
-      return 'light';
-    }
-  });
+  const { theme, toggleTheme } = useTheme();
   const [dockCollapsed, setDockCollapsed] = useState(false);
   const [zoom, setZoom] = useState(0.86);
   const [offset, setOffset] = useState({ x: 0, y: 0 });
@@ -182,14 +177,6 @@ export default function EmployeeWorkflowTopologyPage() {
   const empListRef = useRef<HTMLDivElement | null>(null);
   const plotRef = useRef<HTMLDivElement | null>(null);
   const tipRef = useRef<HTMLDivElement | null>(null);
-
-  useEffect(() => {
-    try {
-      window.localStorage.setItem('manager.topologyTheme', theme);
-    } catch {
-      /* 忽略本地存储不可用 */
-    }
-  }, [theme]);
 
   // 打开员工切换浮层时把当前选中的员工滚动到可见位置
   useEffect(() => {
@@ -1105,7 +1092,7 @@ export default function EmployeeWorkflowTopologyPage() {
             data-tip={theme === 'dark' ? '切换浅色背景' : '切换深色背景'}
             aria-label={theme === 'dark' ? '切换浅色背景' : '切换深色背景'}
             aria-pressed={theme === 'dark'}
-            onClick={() => setTheme((value) => (value === 'dark' ? 'light' : 'dark'))}
+            onClick={toggleTheme}
           >
             {theme === 'dark' ? <SunOutlined /> : <MoonOutlined />}
           </button>
@@ -1695,7 +1682,7 @@ export default function EmployeeWorkflowTopologyPage() {
                               onClick={() => selectTask(item.id)}
                             >
                               <td>
-                                <span className="ck" style={{ background: item.id === taskId ? '#2f6fed' : '#d7e3ef' }}>
+                                <span className="ck" style={{ background: item.id === taskId ? 'var(--blue)' : 'var(--check-track)' }}>
                                   <CheckOutlined />
                                 </span>
                               </td>

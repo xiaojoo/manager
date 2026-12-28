@@ -579,7 +579,7 @@ export default function RequirementDetailDrawer({ open, requirementId, onClose, 
                             display: 'grid',
                             gridTemplateColumns: 'repeat(3, 1fr)',
                             gap: 12,
-                            background: '#f6f9fc',
+                            background: 'var(--surface-soft)',
                             border: '1px solid var(--line)',
                             borderRadius: 9,
                             padding: '12px 14px',
@@ -633,7 +633,7 @@ export default function RequirementDetailDrawer({ open, requirementId, onClose, 
                                 padding: '6px 10px',
                                 border: '1px solid var(--line)',
                                 borderRadius: 7,
-                                background: '#fff',
+                                background: 'var(--surface)',
                               }}
                             >
                               <Checkbox
@@ -732,7 +732,7 @@ export default function RequirementDetailDrawer({ open, requirementId, onClose, 
                           {bundle.acceptanceRecords.map((record) => (
                             <div
                               key={record.id}
-                              style={{ border: '1px solid var(--line)', borderRadius: 7, padding: '8px 12px', background: '#fff' }}
+                              style={{ border: '1px solid var(--line)', borderRadius: 7, padding: '8px 12px', background: 'var(--surface)' }}
                             >
                               <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                                 <Tag>第 {record.reviewRound} 轮</Tag>
@@ -761,7 +761,7 @@ export default function RequirementDetailDrawer({ open, requirementId, onClose, 
                             alignItems: 'center',
                             gap: 10,
                             padding: '10px 12px',
-                            background: '#eef4ff',
+                            background: 'var(--blue-soft-bg)',
                             borderRadius: 7,
                           }}
                         >
@@ -777,7 +777,7 @@ export default function RequirementDetailDrawer({ open, requirementId, onClose, 
 
                       <div className="detail-section-title">提出人反馈</div>
                       {bundle.feedback ? (
-                        <div style={{ border: '1px solid var(--line)', borderRadius: 7, padding: '10px 12px', background: '#fff' }}>
+                        <div style={{ border: '1px solid var(--line)', borderRadius: 7, padding: '10px 12px', background: 'var(--surface)' }}>
                           <div style={{ display: 'flex', gap: 24, flexWrap: 'wrap' }}>
                             <span>
                               满意度 <Rate disabled value={bundle.feedback.satisfactionScore} style={{ fontSize: 13 }} />

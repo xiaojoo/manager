@@ -305,7 +305,7 @@ export default function OverviewPage() {
                         </span>
                         <span style={{ fontWeight: 600 }}>{item.activeCount} 个进行中</span>
                       </div>
-                      <div style={{ height: 8, background: '#eef3f8', borderRadius: 99, overflow: 'hidden' }}>
+                      <div style={{ height: 8, background: 'var(--track)', borderRadius: 99, overflow: 'hidden' }}>
                         <div
                           style={{
                             width: `${Math.max(8, Math.round((item.activeCount / maxWorkload) * 100))}%`,

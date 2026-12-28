@@ -32,8 +32,8 @@ export default function ThroughputChart({ data, height = 280 }: Props) {
           const value = Math.round(yMax * t);
           return (
             <g key={t}>
-              <line x1={PAD.left} x2={W - PAD.right} y1={y} y2={y} stroke="#e8eff6" strokeWidth={1} />
-              <text x={PAD.left - 8} y={y + 3} textAnchor="end" fontSize={10} fill="#8ba0b3">
+              <line className="chart-grid-line" x1={PAD.left} x2={W - PAD.right} y1={y} y2={y} strokeWidth={1} />
+              <text className="chart-axis-text" x={PAD.left - 8} y={y + 3} textAnchor="end" fontSize={10}>
                 {value}
               </text>
             </g>
@@ -66,14 +66,14 @@ export default function ThroughputChart({ data, height = 280 }: Props) {
                 opacity={0.9}
               />
               {showLabel && (
-                <text x={cx} y={H - 8} textAnchor="middle" fontSize={10} fill="#8ba0b3">
+                <text className="chart-axis-text" x={cx} y={H - 8} textAnchor="middle" fontSize={10}>
                   {d.date.slice(5)}
                 </text>
               )}
             </g>
           );
         })}
-        <line x1={PAD.left} x2={W - PAD.right} y1={PAD.top + plotH} y2={PAD.top + plotH} stroke="#d7e3ee" />
+        <line className="chart-axis-line" x1={PAD.left} x2={W - PAD.right} y1={PAD.top + plotH} y2={PAD.top + plotH} />
       </svg>
     </div>
   );

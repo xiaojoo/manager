@@ -1,14 +1,17 @@
-import { Avatar, Layout, Menu, Select } from 'antd';
+import { Avatar, Button, Layout, Menu, Select } from 'antd';
 import {
   AuditOutlined,
   ApartmentOutlined,
   DashboardOutlined,
   InboxOutlined,
+  MoonOutlined,
   ProjectOutlined,
+  SunOutlined,
   TeamOutlined,
 } from '@ant-design/icons';
 import { Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../auth/AuthContext';
+import { useTheme } from '../theme/ThemeContext';
 import NotificationBell from './NotificationBell';
 import { PlatformRoleTags } from '../ui/meta';
 
@@ -35,12 +38,14 @@ export default function AppLayout() {
   const navigate = useNavigate();
   const location = useLocation();
   const { me, devUsers, switchUser, loading } = useAuth();
+  const { theme, toggleTheme } = useTheme();
+  const dark = theme === 'dark';
   const path = '/' + (location.pathname.split('/')[1] || 'overview');
   const page = PAGE_META[path] ?? PAGE_META['/overview'];
 
   return (
-    <Layout className="app-shell">
-      <Sider width={216} className="app-sider" theme="light">
+    <Layout className={`app-shell${dark ? ' theme-dark' : ''}`}>
+      <Sider width={216} className="app-sider" theme={dark ? 'dark' : 'light'}>
         <div className="brand">
           <div className="brand-mark">企</div>
           <div className="brand-text">
@@ -69,6 +74,15 @@ export default function AppLayout() {
             <div className="header-sub">{page.sub}</div>
           </div>
           <div className="header-right">
+            <Button
+              shape="circle"
+              className="header-theme-toggle"
+              icon={dark ? <SunOutlined /> : <MoonOutlined />}
+              data-tip={dark ? '切换浅色背景' : '切换深色背景'}
+              aria-label={dark ? '切换浅色背景' : '切换深色背景'}
+              aria-pressed={dark}
+              onClick={toggleTheme}
+            />
             <NotificationBell />
             <div className="user-chip" data-tip="开发模式：切换员工号模拟登录，后端按该身份返回权限与数据">
                 <Avatar size={28} style={{ background: 'linear-gradient(135deg,#3c7bf2,#1d55c4)', fontSize: 12 }}>
