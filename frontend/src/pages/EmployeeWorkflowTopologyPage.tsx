@@ -173,22 +173,16 @@ export default function EmployeeWorkflowTopologyPage() {
   const dragRef = useRef<{ x: number; y: number; ox: number; oy: number } | null>(null);
   const ticksRef = useRef<HTMLDivElement | null>(null);
   const tickDragRef = useRef<{ start: number; cur: number } | null>(null);
-  const empListRef = useRef<HTMLDivElement | null>(null);
   const empSearchRef = useRef<HTMLInputElement | null>(null);
   const plotRef = useRef<HTMLDivElement | null>(null);
   const tipRef = useRef<HTMLDivElement | null>(null);
 
-  // 打开员工切换浮层时把当前选中的员工滚动到可见位置，并聚焦搜索框
+  // 打开员工切换浮层时聚焦搜索框，不自动滚动列表，避免选中项位置引起内容跳动
   useEffect(() => {
     if (!empOpen) return undefined;
     const frame = window.requestAnimationFrame(() => empSearchRef.current?.focus());
     return () => window.cancelAnimationFrame(frame);
   }, [empOpen]);
-
-  useEffect(() => {
-    if (!empOpen || empList.length === 0) return;
-    empListRef.current?.querySelector<HTMLElement>('.emp-item.on')?.scrollIntoView({ block: 'nearest' });
-  }, [empOpen, empList]);
 
   useEffect(() => {
     taskIdRef.current = taskId;
@@ -1025,7 +1019,7 @@ export default function EmployeeWorkflowTopologyPage() {
                     onChange={(event) => setEmpQuery(event.target.value)}
                   />
                 </div>
-                <div className="emp-list" ref={empListRef}>
+                <div className="emp-list">
                   {!empLoaded && (
                     <div className="emp-skeleton" aria-hidden="true">
                       {[0, 1, 2, 3].map((item) => (

@@ -377,12 +377,12 @@
 
   /* employee picker popover */
   .empwrap{position:relative;flex:none}
-  .emp-pop{position:absolute;top:46px;left:0;width:310px;z-index:70;background:#fff;border:.5px solid #eef3f9;border-radius: 10px;box-shadow:var(--shadow-lg);padding:10px;display:flex;flex-direction:column;gap:8px;opacity:0;visibility:hidden;pointer-events:none;transform:translateY(-6px) scale(.985);transform-origin:top left;transition:opacity .16s ease,transform .18s cubic-bezier(.2,.8,.2,1),visibility 0s linear .18s}
-  .emp-pop.open{opacity:1;visibility:visible;pointer-events:auto;transform:none;transition:opacity .16s ease,transform .18s cubic-bezier(.2,.8,.2,1),visibility 0s}
+  .emp-pop{position:absolute;top:46px;left:0;width:310px;z-index:70;background:#fff;border:.5px solid #eef3f9;border-radius: 10px;box-shadow:var(--shadow-lg);padding:10px;display:flex;flex-direction:column;gap:8px;opacity:0;visibility:hidden;pointer-events:none;transition:opacity .16s ease,visibility 0s linear .16s}
+  .emp-pop.open{opacity:1;visibility:visible;pointer-events:auto;transition:opacity .16s ease,visibility 0s}
   .emp-pop .emp-search{height:32px;display:flex;align-items:center;gap:6px;border:.5px solid var(--line);border-radius: 6px;padding:0 9px;color:var(--ink3);background:#f8fbfd}
   .emp-pop .emp-search input{flex:1;border:0;background:none;outline:0;font-size:11px;color:var(--ink)}
-  .emp-pop .emp-list{max-height:310px;overflow:auto;display:flex;flex-direction:column;gap:2px}
-  .emp-pop .emp-item{display:flex;align-items:center;gap:9px;padding:7px 8px;border-radius: 6px;text-align:left;transition:.12s;cursor:pointer;width:100%}
+  .emp-pop .emp-list{max-height:310px;overflow:auto;overflow-x:hidden;scrollbar-gutter:stable;overscroll-behavior:contain;display:flex;flex-direction:column;gap:2px}
+  .emp-pop .emp-item{display:flex;align-items:center;gap:9px;padding:7px 8px;border-radius: 6px;text-align:left;transition:background-color .12s ease,color .12s ease;cursor:pointer;width:100%}
   .emp-pop .emp-item:hover{background:#f1f6fc}
   .emp-pop .emp-item.on{background:var(--blue-soft)}
   .emp-pop .emp-item .av{width:26px;height:26px;border-radius:50%;background:linear-gradient(150deg,#3f7dff,#1d55c4);color:#fff;display:grid;place-items:center;font-size:10px;font-weight:650;flex:none}
