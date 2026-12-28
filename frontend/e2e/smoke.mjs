@@ -165,7 +165,17 @@ async function main() {
     if (userSelectTitle !== null) {
       throw new Error('顶部员工下拉输入框的 title 未清理，仍可能出现原生气泡');
     }
-    ok('顶部员工下拉输入框无 hover 气泡');
+    await userSelect.click();
+    await page.waitForTimeout(250);
+    if ((await page.locator('.app-tooltip').count()) !== 0) {
+      throw new Error('点击顶部员工下拉输入框不应显示气泡');
+    }
+    if ((await page.locator('.user-chip[data-tip]').count()) !== 0) {
+      throw new Error('顶部员工下拉区域不应保留 data-tip 气泡配置');
+    }
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(120);
+    ok('顶部员工下拉输入框无 hover/点击气泡');
 
     await page.getByRole('button', { name: /新建需求/ }).click();
     const modal = visibleModal('新建需求');

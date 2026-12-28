@@ -84,7 +84,7 @@ export default function AppLayout() {
               onClick={toggleTheme}
             />
             <NotificationBell />
-            <div className="user-chip" data-tip="开发模式：切换员工号模拟登录，后端按该身份返回权限与数据">
+            <div className="user-chip">
                 <Avatar size={28} style={{ background: 'linear-gradient(135deg,#3c7bf2,#1d55c4)', fontSize: 12 }}>
                   {me?.name?.slice(0, 1) ?? '?'}
                 </Avatar>

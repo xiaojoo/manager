@@ -142,6 +142,7 @@ export default function AppTooltip() {
     const onFocusIn = (event: FocusEvent) => {
       const target = event.target;
       if (!(target instanceof HTMLElement)) return;
+      if (target.closest('.ant-select, .ant-select-dropdown, .ant-form-item-label')) return;
       if (!target.matches(':focus-visible')) return;
       const tipEl = target.closest<HTMLElement>('[data-tip]');
       if (!tipEl) return;
