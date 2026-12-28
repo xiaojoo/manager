@@ -459,6 +459,23 @@ async function main() {
     await expectText(page.locator('.ant-table-thead'), '编辑');
     await expectText(page.locator('.ant-pagination'), '共 2 条项目');
 
+    // 表格省略单元格的气泡应贴近该行文字，而不是贴在整个单元格（行高）上方
+    const descCell = page.locator('.ant-table-tbody tr.ant-table-row').filter({ hasText: '企业门户重构' }).first().locator('td').nth(4);
+    await descCell.hover();
+    await page.locator('.app-tooltip').waitFor({ state: 'visible', timeout: 3000 });
+    const tooltipGap = await descCell.evaluate((cell) => {
+      const tip = document.querySelector('.app-tooltip');
+      if (!tip) return null;
+      const range = document.createRange();
+      range.selectNodeContents(cell);
+      const textRect = range.getBoundingClientRect();
+      return Math.round(textRect.top - tip.getBoundingClientRect().bottom);
+    });
+    if (tooltipGap === null || tooltipGap < 0 || tooltipGap > 12) {
+      throw new Error(`气泡与列表行文字之间的垂直间隙应贴近（0~12px），实际 ${tooltipGap}`);
+    }
+    await page.mouse.move(10, 10);
+
     // 项目详情仍可通过项目名称打开，并展示项目附件区域
     await page.locator('.ant-table-tbody a.clickable').filter({ hasText: '企业门户重构' }).first().click();
     const projectDrawer = drawer();

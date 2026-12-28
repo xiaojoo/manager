@@ -17,9 +17,9 @@ interface TooltipCoords {
 }
 
 const SHOW_DELAY = 90;
-const GAP = 9;
+const GAP = 8;
 const MARGIN = 8;
-const MAX_WIDTH = 300;
+const MAX_WIDTH = 280;
 
 function findCandidate(
   target: EventTarget | null,
@@ -197,24 +197,36 @@ export default function AppTooltip() {
     if (!tip || !bubbleRef.current) return;
     const bubble = bubbleRef.current;
     const rect = tip.anchor.getBoundingClientRect();
+    // AntD 表格省略单元格的 title 挂在 td 上，其高度包含行内上下留白；纵向定位改用文字实际范围，避免气泡离行文字过远
+    let anchorTop = rect.top;
+    let anchorBottom = rect.bottom;
+    if (tip.anchor.matches('td.ant-table-cell-ellipsis, th.ant-table-cell-ellipsis')) {
+      const range = document.createRange();
+      range.selectNodeContents(tip.anchor);
+      const textRect = range.getBoundingClientRect();
+      if (textRect.height > 0) {
+        anchorTop = textRect.top;
+        anchorBottom = textRect.bottom;
+      }
+    }
     const bw = bubble.offsetWidth;
     const bh = bubble.offsetHeight;
     const vw = window.innerWidth;
     const vh = window.innerHeight;
     let placement: Placement = 'top';
-    let top = rect.top - bh - GAP;
+    let top = anchorTop - bh - GAP;
     if (top < MARGIN) {
       placement = 'bottom';
-      top = rect.bottom + GAP;
+      top = anchorBottom + GAP;
       if (top + bh > vh - MARGIN) {
-        const topSpace = rect.top - MARGIN;
-        const bottomSpace = vh - rect.bottom - MARGIN;
+        const topSpace = anchorTop - MARGIN;
+        const bottomSpace = vh - anchorBottom - MARGIN;
         if (topSpace >= bottomSpace) {
           placement = 'top';
-          top = Math.max(MARGIN, rect.top - bh - GAP);
+          top = Math.max(MARGIN, anchorTop - bh - GAP);
         } else {
           placement = 'bottom';
-          top = Math.min(vh - bh - MARGIN, rect.bottom + GAP);
+          top = Math.min(vh - bh - MARGIN, anchorBottom + GAP);
         }
       }
     }
