@@ -320,7 +320,7 @@ export function buildTaskCanvas(ctx: BuildContext): CanvasModel | null {
       ? `${sha8(latestChange.commitSha)} · ${latestChange.changedFiles} 文件 +${latestChange.insertedLines} −${latestChange.deletedLines}`
       : '暂无代码提交',
     icon: ic(CodeOutlined),
-    style: box(738, 258, 160, 86),
+    style: box(738, 258, 176, 86),
     className: 'sm',
     tone: latestChange ? undefined : 'pending',
     drill: { kind: 'code-list' },
