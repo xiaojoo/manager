@@ -393,10 +393,23 @@ async function main() {
     await expectText(graph.locator('.tcard[data-card="task"]'), '统一登录页改版与 SSO 接入');
     const ticks = page.locator('.ticks .tick');
     await ticks.first().waitFor({ state: 'visible', timeout: 10000 });
-    if ((await ticks.count()) !== 14) throw new Error(`时间轴刻度应为 14 天，实际 ${await ticks.count()}`);
-
-    const releaseTick = page.locator('.ticks .tick[data-tip*="发布"]').first();
-    await releaseTick.click();
+    const tickCount = await ticks.count();
+    if (tickCount !== 14) throw new Error(`时间轴刻度应为 14 天，实际 ${tickCount}`);
+    if ((await page.locator('.ticks .tick[data-tip]').count()) !== 0) {
+      throw new Error('时间筛选刻度不应再挂气泡提示');
+    }
+    let releaseIdx = -1;
+    for (let i = 0; i < tickCount; i++) {
+      await ticks.nth(i).click();
+      await page.waitForFunction(() => !!document.querySelector('.chip.time'), null, { timeout: 5000 });
+      const releaseClass = await graph.locator('.tcard[data-card="release"]').getAttribute('class');
+      if (!releaseClass.includes('dim')) {
+        releaseIdx = i;
+        break;
+      }
+    }
+    if (releaseIdx < 0) throw new Error('时间轴中未找到包含发布节点的日期');
+    const releaseTick = page.locator(`.ticks .tick[data-index="${releaseIdx}"]`);
     await expectText(page.locator('.chip.time'), '时间');
     await expectText(page.locator('.tablecard .meta'), '筛选后');
     if ((await graph.locator('.tcard[data-card="release"]').getAttribute('class')).includes('dim')) {
@@ -407,7 +420,6 @@ async function main() {
     }
     ok('时间轴展示 14 天真实日期；单击日期即按当天筛选画布与交付概览');
 
-    const releaseIdx = Number(await releaseTick.getAttribute('data-index'));
     const prevTick = page.locator(`.ticks .tick[data-index="${releaseIdx - 1}"]`);
     const fromBox = await releaseTick.boundingBox();
     const toBox = await prevTick.boundingBox();

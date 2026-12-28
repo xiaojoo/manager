@@ -71,7 +71,6 @@ interface DayTick {
   today: boolean;
   milestones: MilestoneTick[];
   dotColor: string;
-  title: string;
 }
 
 /** 时间轴展示最近 14 天（含今天），点击或拖动选择日期区间作为真实筛选条件 */
@@ -471,13 +470,7 @@ export default function EmployeeWorkflowTopologyPage() {
       else if (list.some((item) => item.focus === 'code')) dotColor = '#2f6fed';
       else if (list.length > 0) dotColor = '#5f8fe8';
       else if (isToday) dotColor = '#2f6fed';
-      const events = list
-        .map((item) => `${item.label}（${item.actorName ?? '系统'} ${dayjs(item.occurredAt).format('HH:mm')}）`)
-        .join('、');
-      const title = isToday
-        ? `今天 ${date.format('MM/DD')}${events ? ` · ${events}` : ' · 暂无里程碑'} · 点击或拖动筛选时间段`
-        : `${date.format('MM/DD')}${events ? ` · ${events}` : ' · 无里程碑'} · 点击筛选，拖动选择多天`;
-      return { key, date: key, display: date.format('MM/DD'), today: isToday, milestones: list, dotColor, title };
+      return { key, date: key, display: date.format('MM/DD'), today: isToday, milestones: list, dotColor };
     });
   }, [milestones]);
 
@@ -1138,7 +1131,6 @@ export default function EmployeeWorkflowTopologyPage() {
                   data-date={tick.date}
                   data-index={index}
                   className={`tick${tick.today ? ' now' : ''}${endpoint ? ' sel' : ''}${inside ? ' inr' : ''}`}
-                  data-tip={tick.title}
                   aria-pressed={rangeIdx != null && index >= rangeIdx.a && index <= rangeIdx.b}
                   onClick={(event) => onTickKeyboard(event, index)}
                 >
