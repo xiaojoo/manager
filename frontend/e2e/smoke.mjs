@@ -446,6 +446,30 @@ async function main() {
     ok('重置清除时间筛选，画布与任务表恢复全量');
   });
 
+  await step('管理员：交付概览固定展示 5 条任务且不出现滚动条', async () => {
+    const rows = page.locator('.tablecard table.svc tbody tr');
+    const count = await rows.count();
+    if (count !== 5) throw new Error(`交付概览应显示 5 条任务，实际 ${count}`);
+    const metrics = await page.locator('.tablecard .tablescroll').evaluate((el) => {
+      const last = el.querySelector('tbody tr:last-child');
+      const box = el.getBoundingClientRect();
+      return {
+        clientH: el.clientHeight,
+        scrollH: el.scrollHeight,
+        clientW: el.clientWidth,
+        scrollW: el.scrollWidth,
+        lastRowBottom: last ? last.getBoundingClientRect().bottom : box.top,
+        boxBottom: box.bottom,
+      };
+    });
+    if (metrics.scrollH > metrics.clientH + 1 || metrics.scrollW > metrics.clientW + 1) {
+      throw new Error(`交付概览不应出现滚动条：${JSON.stringify(metrics)}`);
+    }
+    if (metrics.lastRowBottom > metrics.boxBottom + 0.5) throw new Error('第 5 行任务应完整显示在表格可视区域内');
+    await shot('10d-workflow-dock-five-rows.png');
+    ok('交付概览固定展示 5 条任务，第 5 行完整可见且表格无滚动条');
+  });
+
   await step('管理员：需求吞吐悬停色块显示纵向虚线与气泡，移开即隐藏', async () => {
     const chart = page.locator('.chartcard');
     const tip = page.locator('.ctip');

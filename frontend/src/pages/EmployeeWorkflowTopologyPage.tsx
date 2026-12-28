@@ -612,6 +612,7 @@ export default function EmployeeWorkflowTopologyPage() {
     () => (timeRange ? tasks.filter((item) => taskActivityDates(item).some((value) => inTimeRange(value))) : tasks),
     [tasks, timeRange, inTimeRange],
   );
+  const dockTasks = visibleTasks.slice(0, 5);
 
   const describeTimeRange = useCallback(
     (start: string, end: string) => {
@@ -1632,7 +1633,7 @@ export default function EmployeeWorkflowTopologyPage() {
                               </td>
                             </tr>
                           )}
-                          {visibleTasks.map((item) => (
+                          {dockTasks.map((item) => (
                             <tr
                               key={item.id}
                               data-task={item.id}
