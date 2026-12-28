@@ -11,13 +11,13 @@ manager/
 │       ├── common/          # 统一响应、异常处理、分页
 │       ├── security/        # dev 请求头 / OIDC 双模式认证
 │       └── modules/         # identity / project / requirement / evaluation
-│                            # notification / audit / report
+│                            # notification / audit / report / topology
 ├── frontend/                # React 前端（端口 5173，/api 代理到 8080）
 │   └── src/
 │       ├── api/             # http 封装、DTO 类型、接口定义
 │       ├── auth/            # 身份上下文（开发模式可切换用户）
 │       ├── components/      # 布局、通知铃铛、吞吐图
-│       ├── pages/           # 总览、需求、项目、成员与权限、审计
+│       ├── pages/           # 总览、员工工作流拓扑、需求、项目、成员与权限、审计
 │       ├── styles/          # 浅蓝玻璃拟态主题
 │       └── ui/              # 枚举元数据、标签、时间格式化
 └── .gitignore
@@ -25,10 +25,14 @@ manager/
 
 ## 快速开始
 
-前置：JDK 25、Maven 3.8+、Node.js 22+。
+前置：JDK 25、Maven 3.8+、Node.js 22+，开发环境使用 WSL Ubuntu 中的 PostgreSQL 18。
+本机开发库为 `manager`，默认连接 `127.0.0.1:5432`，数据库用户为 `manager`。
+后端从环境变量或 `backend/.env.local`（Java Properties 格式，已被 Git 忽略）读取 `DB_PASSWORD`，也可用 `DB_URL` 和 `DB_USERNAME` 覆盖默认连接。请从 `backend` 目录启动，以便加载本地配置。
 
 ```powershell
-# 1. 启动后端（dev profile：H2 内存库 + 演示数据自动初始化）
+# 1. 启动数据库和后端
+wsl -d Ubuntu -u root -- service postgresql start
+wsl -d Ubuntu -- pg_isready -d manager
 cd H:\manager\backend
 mvn spring-boot:run
 
@@ -38,17 +42,19 @@ npm install
 npm run dev          # http://127.0.0.1:5173
 ```
 
-后端首次启动时 Flyway 执行 `V1__init_schema.sql` 建表；库为空且 `app.demo-data.enabled=true` 时，`DemoDataSeeder` 走真实业务服务写入演示数据（重启后因内存库释放会重新初始化）。
+Flyway 按版本建立业务表、代码与 HR 记录、文件明细和发布记录。员工表与部门表均为空且 `app.demo-data.enabled=true` 时，`DemoDataSeeder` 初始化演示数据。开发库中的记录会跨重启保留。
 
 ### 常用命令
 
 | 场景 | 命令 |
 | --- | --- |
-| 后端测试（11 个用例：5 个 HTTP 集成测试 + 6 个工作流策略单测） | `cd backend; mvn test` |
+| 后端测试（HTTP 集成与工作流策略，独立 H2 内存库） | `cd backend; mvn test` |
 | 后端编译 | `cd backend; mvn -DskipTests compile` |
 | 前端类型检查 + 生产构建 | `cd frontend; npm run build` |
 | 前端本地预览构建产物 | `cd frontend; npm run preview` |
-| 真实浏览器端到端冒烟（需先启动前后端 dev 服务与系统 Chrome） | `cd frontend; npm run e2e` |
+| 浏览器冒烟（系统 Chrome，含需求、提交、发布写入） | `cd frontend; npm run e2e` |
+
+冒烟脚本使用 `E2E_BASE_URL` 指定的前端，默认指向 `http://127.0.0.1:5173`。如需隔离写入，可在单独的测试环境以 `java -jar target/manager-backend.jar --spring.profiles.active=test --app.demo-data.enabled=true` 启动后端，前端代理应指向该实例。
 
 > 注意：dev 环境使用 `X-Dev-User` 请求头模拟登录，员工号必须大写（如 `ZHANGWEI`）。前端通过 `localStorage` 的 `manager.employeeNo` 记住当前身份，可在右上角下拉切换。
 
@@ -84,17 +90,22 @@ npm run dev          # http://127.0.0.1:5173
 | 路由 | 页面 | 说明 |
 | --- | --- | --- |
 | `/overview` | 平台总览 | 近 7/14/30 天 KPI、需求吞吐趋势、状态 / 优先级分布、项目概览、成员负载 |
+| `/topology` | 工作流拓扑 | 按设计稿画布展示员工手上一个任务的工作流：发起者、执行人、参与者、测试/验收、最终发布、交付反馈与 HR 流程；可逐级下钻到代码变更 → 提交改动文件与统一差异、测试验收、发布与 HR 流程。支持 `employeeId`、`requirementId` 定位 |
 | `/requirements` | 需求收件箱 | 项目 / 状态（多选）/ 优先级 / 关键字 / 逾期 / 待领取筛选、排序、分页；新建需求；详情抽屉（详情、评估与验收、评论、动态） |
 | `/projects` | 项目与任务 | 项目列表、成员与角色维护、新建 / 编辑项目、跳转项目需求 |
 | `/org` | 成员与权限 | 员工目录（搜索、筛选、新建、编辑、停用 / 启用、平台角色）、外部账号映射抽屉、部门结构维护 |
 | `/audit` | 审计与监控 | 审计日志筛选与前后值展开、Outbox 事件列表 / 负载查看 / 重试（按角色显示权限提示） |
+
+「工作流拓扑」页的数据全部来自 PostgreSQL。一级画布展示某员工手上一个任务（管理员可在顶栏切换员工、在画布左上角切换任务）的四个区域：任务发起、交付执行、测试·发布、流程与组织，含任务核心、发起者、执行人、参与者、测试 / 验收、最终发布、交付反馈与 HR 流程卡片；点击卡片打开右侧详情抽屉，点击卡片上的「下钻」进入更细一级拓扑：代码变更列表（提交 → 改动文件 / 代码差异）、测试验收（验收轮次 / 清单 / 结论与反馈）、发布（发布说明 / 关联提交 / 发布记录）和 HR 流程（员工档案 / 人事流程 / 员工目录同步）。顶部里程刻度、底部「需求吞吐」近 10 天堆叠图与「交付概览」任务表同样来自接口实时数据。
+
+代码与发布来自库中登记的事实。项目执行人、经理或管理员可在代码变更抽屉中登记提交，文件统计支持粘贴 `git show --format= --numstat` 文本，代码差异支持粘贴同一次提交的 `git show --format= --patch --no-color` 输出，下钻时按需读取并展示统一差异。项目经理或管理员在验收完成后可在发布抽屉中登记发布，随后可从发布拓扑反查关联提交、改动文件与代码差异。HR 区域展示员工目录操作和已入库的人事事件。
 
 ## 配置说明
 
 `backend/src/main/resources/`：
 
 - `application.yml`：默认配置（默认 profile `dev`、端口 8080、安全模式、Outbox 轮询参数）。
-- `application-dev.yml`：H2 内存库（PostgreSQL 兼容模式）、开启演示数据。
+- `application-dev.yml`：PostgreSQL 持久化开发库、空库初始化演示数据。
 - `application-test.yml`：测试专用随机 H2 库、关闭演示数据与 Outbox 轮询。
 - `application-prod.yml`：PostgreSQL + Keycloak OIDC，通过环境变量注入 `DB_URL`、`DB_USERNAME`、`DB_PASSWORD`、`KEYCLOAK_ISSUER_URI`、`KEYCLOAK_JWK_SET_URI`、`ALLOWED_ORIGINS` 等。
 

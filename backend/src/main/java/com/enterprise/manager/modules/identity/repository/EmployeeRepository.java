@@ -24,7 +24,7 @@ public interface EmployeeRepository extends JpaRepository<Employee, Long> {
             select e from Employee e
             where (:departmentId is null or e.departmentId = :departmentId)
               and (:status is null or e.status = :status)
-              and (:keyword is null or lower(e.name) like lower(concat('%', :keyword, '%'))
+              and (:keyword = '' or lower(e.name) like lower(concat('%', :keyword, '%'))
                    or lower(e.employeeNo) like lower(concat('%', :keyword, '%'))
                    or lower(coalesce(e.email, '')) like lower(concat('%', :keyword, '%')))
             order by e.employeeNo asc

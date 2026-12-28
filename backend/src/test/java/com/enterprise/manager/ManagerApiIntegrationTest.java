@@ -26,6 +26,7 @@ import java.util.List;
 import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.containsString;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
@@ -352,6 +353,127 @@ class ManagerApiIntegrationTest {
         perform(get("/api/requirements/{id}", 99999999L), ADMIN)
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.code").value("NOT_FOUND"));
+    }
+
+    // ------------------------------------------------------------------ 员工工作流拓扑
+
+    @Test
+    @Order(6)
+    void topologyRequiresParticipationAndKeepsEveryReviewRound() throws Exception {
+        String other = ok(perform(post("/api/requirements").contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"projectId":%d,"title":"其他成员的草稿","requirementType":"FEATURE","priority":"LOW"}
+                        """.formatted(projectId)), REQ));
+        Long otherId = longValue(other, "$.data.id");
+        perform(get("/api/topology").param("employeeId", devId.toString()), QA).andExpect(status().isForbidden());
+        ok(perform(get("/api/topology"), OUTSIDER).andExpect(jsonPath("$.data.tasks.length()").value(0)));
+        ok(perform(get("/api/topology").param("requirementId", otherId.toString()), DEV)
+                .andExpect(jsonPath("$.data.tasks.length()").value(0)));
+        ok(perform(get("/api/topology"), ADMIN).andExpect(jsonPath("$.data.tasks.length()").value(0)));
+        String result = ok(perform(get("/api/topology").param("employeeId", qaId.toString()), ADMIN)
+                .andExpect(jsonPath("$.data.employee.employeeNo").value(QA))
+                .andExpect(jsonPath("$.data.tasks.length()").value(1))
+                .andExpect(jsonPath("$.data.tasks[0].requester.employeeNo").value(REQ))
+                .andExpect(jsonPath("$.data.tasks[0].assignee.employeeNo").value(DEV))
+                .andExpect(jsonPath("$.data.tasks[0].tester.employeeNo").value(QA)));
+        List<String> tests = JsonPath.read(result, "$.data.tasks[0].stages[?(@.key == 'TEST')].state");
+        assertThat(tests).containsExactly("rework", "done");
+        List<String> participants = JsonPath.read(result, "$.data.tasks[0].participants[*].employeeNo");
+        assertThat(participants).containsExactlyInAnyOrder(REQ, PM, DEV, QA);
+        ok(perform(get("/api/employees"), ADMIN).andExpect(jsonPath("$.data.total").value(6)));
+        Long departmentId = employeeRepository.findById(devId).orElseThrow().getDepartmentId();
+        ok(perform(put("/api/employees/{id}", devId).contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"name":"开发工程师","departmentId":%d,"title":"开发负责人"}
+                        """.formatted(departmentId)), ADMIN));
+        ok(perform(get("/api/topology"), DEV)
+                .andExpect(jsonPath("$.data.hrEvents[0].eventType").value("EMPLOYEE_UPDATED"))
+                .andExpect(jsonPath("$.data.hrEvents[0].actorName").value("测试管理员"))
+                .andExpect(jsonPath("$.data.hrEvents[0].detail").value(containsString("开发负责人")))
+                .andExpect(jsonPath("$.data.hrEvents[0].beforeData").doesNotExist()));
+        ok(perform(get("/api/topology"), QA).andExpect(jsonPath("$.data.hrEvents.length()").value(0)));
+    }
+
+    @Test
+    @Order(7)
+    void topologyKeepsFilesAndReleaseSeparateFromAcceptanceAndMerge() throws Exception {
+        String codePath = "/api/topology/requirements/" + requirementId + "/code-changes";
+        String releasePath = "/api/topology/requirements/" + requirementId + "/releases";
+        String code = """
+                {"commitSha":"abcde123","branchName":"feature/login","title":"统一登录入口","status":"MERGED",
+                 "patch":"diff --git a/src/Login.tsx b/src/Login.tsx\\n@@ -1 +1 @@\\n-old\\n+new\\n",
+                 "files":[{"path":"src/Login.tsx","insertedLines":13,"deletedLines":2},
+                          {"path":"src/Login.test.tsx","insertedLines":8,"deletedLines":0}]}
+                """;
+        perform(post(codePath).contentType(MediaType.APPLICATION_JSON).content(code), OUTSIDER)
+                .andExpect(status().isForbidden());
+        String saved = ok(perform(post(codePath).contentType(MediaType.APPLICATION_JSON).content(code), DEV));
+        perform(post(codePath).contentType(MediaType.APPLICATION_JSON).content(code), DEV)
+                .andExpect(status().isConflict());
+        String before = ok(perform(get("/api/topology").param("requirementId", requirementId.toString()), DEV)
+                .andExpect(jsonPath("$.data.tasks[0].codeChanges[0].files.length()").value(2))
+                .andExpect(jsonPath("$.data.tasks[0].codeChanges[0].insertedLines").value(21))
+                .andExpect(jsonPath("$.data.tasks[0].codeChanges[0].hasPatch").value(true))
+                .andExpect(jsonPath("$.data.tasks[0].codeChanges[0].patch").doesNotExist())
+                .andExpect(jsonPath("$.data.tasks[0].releases.length()").value(0)));
+        String patchPath = codePath + "/" + longValue(saved, "$.data") + "/patch";
+        ok(perform(get(patchPath), QA).andExpect(jsonPath("$.data").value(containsString("-old\n+new\n"))));
+        ok(perform(get(patchPath), ADMIN).andExpect(jsonPath("$.data").value(containsString("a/src/Login.tsx"))));
+        perform(get(patchPath), OUTSIDER).andExpect(status().isForbidden());
+        perform(get("/api/topology/requirements/999999/code-changes/{id}/patch", longValue(saved, "$.data")), ADMIN)
+                .andExpect(status().isNotFound());
+        List<String> state = JsonPath.read(before, "$.data.tasks[0].stages[?(@.key == 'RELEASE')].state");
+        assertThat(state).containsExactly("pending");
+
+        String release = """
+                {"codeChangeId":%d,"releaseTag":"v1.0","environment":"生产环境","notes":"回归通过"}
+                """.formatted(longValue(saved, "$.data"));
+        perform(post(releasePath).contentType(MediaType.APPLICATION_JSON).content(release), DEV)
+                .andExpect(status().isForbidden());
+        perform(post(releasePath).contentType(MediaType.APPLICATION_JSON).content("""
+                {"codeChangeId":999999,"releaseTag":"v1.0","environment":"生产环境"}
+                """), PM).andExpect(status().isBadRequest());
+        String completedAt = JsonPath.read(before, "$.data.tasks[0].completedAt");
+        perform(post(releasePath).contentType(MediaType.APPLICATION_JSON).content("""
+                {"codeChangeId":%d,"releaseTag":"v1.0","environment":"生产环境","releasedAt":"%s"}
+                """.formatted(longValue(saved, "$.data"), completedAt)), PM)
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("发布时间不能早于关联提交时间"));
+        ok(perform(post(releasePath).contentType(MediaType.APPLICATION_JSON).content(release), PM));
+        perform(post(releasePath).contentType(MediaType.APPLICATION_JSON).content(release), PM)
+                .andExpect(status().isConflict());
+        String after = ok(perform(get("/api/topology").param("employeeId", devId.toString()), ADMIN)
+                .andExpect(jsonPath("$.data.tasks[0].releases.length()").value(1))
+                .andExpect(jsonPath("$.data.tasks[0].releases[0].publisherName").value("项目经理"))
+                .andExpect(jsonPath("$.data.tasks[0].releases[0].releaseTag").value("v1.0")));
+        List<String> released = JsonPath.read(after, "$.data.tasks[0].stages[?(@.key == 'RELEASE')].state");
+        assertThat(released).containsExactly("done");
+        List<String> roles = JsonPath.read(after, "$.data.tasks[0].participants[*].role");
+        assertThat(roles).contains("发起者、业务负责人", "当前执行人、代码作者", "发布人");
+        List<Number> codeIds = JsonPath.read(after, "$.data.tasks[0].stages[?(@.key == 'CODE')].recordId");
+        assertThat(codeIds).extracting(Number::longValue).containsExactly(longValue(saved, "$.data"));
+    }
+
+    @Test
+    @Order(8)
+    void reopenedTaskSeparatesPreviousReleaseAndRetainsFormerExecutors() throws Exception {
+        String path = "/api/requirements/" + requirementId;
+        ok(perform(post(path + "/reopen").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"reason\":\"补充多租户验证\"}"), PM));
+        ok(perform(post(path + "/transfer").contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"assigneeId":%d,"reason":"交接开发"}
+                        """.formatted(reqId)), PM));
+        String reopened = ok(perform(get("/api/topology").param("requirementId", requirementId.toString()), DEV)
+                .andExpect(jsonPath("$.data.tasks[0].assignee.id").value(reqId))
+                .andExpect(jsonPath("$.data.tasks[0].releases.length()").value(1)));
+        List<String> releases = JsonPath.read(reopened, "$.data.tasks[0].stages[?(@.key == 'RELEASE')].state");
+        assertThat(releases).containsExactly("done", "pending");
+        List<String> roles = JsonPath.read(reopened, "$.data.tasks[0].participants[*].role");
+        assertThat(roles).contains("曾执行、代码作者", "发起者、业务负责人、当前执行人");
+        perform(post("/api/topology/requirements/{id}/releases", requirementId).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"releaseTag\":\"v2.0\",\"environment\":\"生产\"}"), PM)
+                .andExpect(status().isConflict());
     }
 
     // ------------------------------------------------------------------ 辅助

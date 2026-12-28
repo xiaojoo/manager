@@ -18,6 +18,7 @@ import {
   Typography,
 } from 'antd';
 import { PlusOutlined, ReloadOutlined, SearchOutlined } from '@ant-design/icons';
+import { Link } from 'react-router-dom';
 import { identityApi } from '../api/endpoints';
 import { describeError } from '../api/http';
 import type {
@@ -341,7 +342,9 @@ export default function OrgPage() {
             width: 98,
             render: (v: string, record) => (
               <span>
-                {v}
+                {isOrgAdmin || isPlatformAdmin || record.id === me?.employeeId ? (
+                  <Link to={`/topology?employeeId=${record.id}`} title="查看员工工作流拓扑">{v}</Link>
+                ) : v}
                 {record.id === me?.employeeId && (
                   <Tag color="blue" style={{ marginLeft: 6 }}>
                     我

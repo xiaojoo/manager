@@ -1,6 +1,7 @@
 import { Avatar, Layout, Menu, Select, Tooltip } from 'antd';
 import {
   AuditOutlined,
+  ApartmentOutlined,
   DashboardOutlined,
   InboxOutlined,
   ProjectOutlined,
@@ -15,6 +16,7 @@ const { Sider, Header, Content } = Layout;
 
 const NAV_ITEMS = [
   { key: '/overview', icon: <DashboardOutlined />, label: '平台总览' },
+  { key: '/topology', icon: <ApartmentOutlined />, label: '工作流拓扑' },
   { key: '/requirements', icon: <InboxOutlined />, label: '需求收件箱' },
   { key: '/projects', icon: <ProjectOutlined />, label: '项目与任务' },
   { key: '/org', icon: <TeamOutlined />, label: '成员与权限' },

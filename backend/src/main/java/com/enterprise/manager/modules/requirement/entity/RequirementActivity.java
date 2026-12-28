@@ -20,6 +20,10 @@ public class RequirementActivity extends BaseEntity {
     @Column(name = "actor_id", nullable = false)
     private Long actorId;
 
+    /** 分派或转派的接收人，保留后续转派前的执行关系。 */
+    @Column(name = "assigned_to_id")
+    private Long assignedToId;
+
     @Enumerated(EnumType.STRING)
     @Column(name = "activity_type", nullable = false, length = 32)
     private ActivityType activityType;
@@ -54,6 +58,14 @@ public class RequirementActivity extends BaseEntity {
 
     public Long getActorId() {
         return actorId;
+    }
+
+    public Long getAssignedToId() {
+        return assignedToId;
+    }
+
+    public void setAssignedToId(Long assignedToId) {
+        this.assignedToId = assignedToId;
     }
 
     public ActivityType getActivityType() {

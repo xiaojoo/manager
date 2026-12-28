@@ -3,10 +3,12 @@ import type {
   AcceptanceConclusion,
   AuditLogResponse,
   AuthMeResponse,
+  CodeChangePayload,
   DashboardOverviewResponse,
   DepartmentResponse,
   DevUserOption,
   EmployeeResponse,
+  EmployeeWorkflowTopologyResponse,
   EvaluationBundleResponse,
   ExternalAccountResponse,
   ExternalProvider,
@@ -18,6 +20,7 @@ import type {
   ProjectDetailResponse,
   ProjectResponse,
   ProjectRole,
+  ReleasePayload,
   RequirementAction,
   RequirementActivityResponse,
   RequirementCommentResponse,
@@ -225,4 +228,15 @@ export const auditApi = {
 
 export const reportApi = {
   overview: (days: number) => http.get<DashboardOverviewResponse>('/reports/overview', { days }),
+};
+
+export const topologyApi = {
+  employeeWorkflow: (employeeId?: number, requirementId?: number) =>
+    http.get<EmployeeWorkflowTopologyResponse>('/topology', { employeeId, requirementId }),
+  codePatch: (id: number, changeId: number) =>
+    http.get<string>(`/topology/requirements/${id}/code-changes/${changeId}/patch`),
+  registerChange: (id: number, payload: CodeChangePayload) =>
+    http.post<number>(`/topology/requirements/${id}/code-changes`, payload),
+  registerRelease: (id: number, payload: ReleasePayload) =>
+    http.post<number>(`/topology/requirements/${id}/releases`, payload),
 };

@@ -1,11 +1,13 @@
-# 本地开发环境：H2（PostgreSQL 兼容模式）内存库，启动即用，无需安装数据库。
-# 与生产环境共用同一套 Flyway 迁移脚本与 JPA 映射。
+# 本地开发环境：连接 WSL Ubuntu 中的 PostgreSQL 18。
+# 数据保存在 WSL 数据目录，后端重启后仍保留业务流程、审计和拓扑事实。
 spring:
+  config:
+    import: optional:file:./.env.local[.properties]
   datasource:
-    url: jdbc:h2:mem:manager;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE
-    driver-class-name: org.h2.Driver
-    username: sa
-    password: ""
+    url: ${DB_URL:jdbc:postgresql://127.0.0.1:5432/manager}
+    driver-class-name: org.postgresql.Driver
+    username: ${DB_USERNAME:manager}
+    password: ${DB_PASSWORD}
   jpa:
     hibernate:
       ddl-auto: validate

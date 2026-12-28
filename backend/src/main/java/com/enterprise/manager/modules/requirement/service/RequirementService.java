@@ -444,8 +444,10 @@ public class RequirementService implements RequirementCommandApi {
         String before = "status=OPEN, assigneeId=null";
         RequirementStatus from = RequirementStatus.OPEN;
         req.setStatus(RequirementStatus.IN_PROGRESS);
-        activityRepository.save(new RequirementActivity(id, actor.employeeId(), ActivityType.ASSIGNED,
-                from, RequirementStatus.IN_PROGRESS, "分派给 " + target.name() + "（" + target.employeeNo() + "）"));
+        RequirementActivity assignment = new RequirementActivity(id, actor.employeeId(), ActivityType.ASSIGNED,
+                from, RequirementStatus.IN_PROGRESS, "分派给 " + target.name() + "（" + target.employeeNo() + "）");
+        assignment.setAssignedToId(target.id());
+        activityRepository.save(assignment);
         audit(actor, "REQUIREMENT_ASSIGNED", req, "分派需求「" + abbreviate(req.getTitle(), 80) + "」给 " + target.name(),
                 before, "status=IN_PROGRESS, assigneeId=" + target.id() + ", assigneeName=" + target.name(), null);
         publish(RequirementLifecycleType.ASSIGNED, req, actor,
@@ -577,8 +579,10 @@ public class RequirementService implements RequirementCommandApi {
         EmployeeRef target = requireAssignableMember(req.getProjectId(), request.assigneeId());
         String oldName = nameOf(oldAssigneeId);
         req.setAssigneeId(target.id());
-        activityRepository.save(new RequirementActivity(id, actor.employeeId(), ActivityType.TRANSFERRED,
-                st, st, "转派：" + oldName + " → " + target.name() + "；理由：" + reason));
+        RequirementActivity transfer = new RequirementActivity(id, actor.employeeId(), ActivityType.TRANSFERRED,
+                st, st, "转派：" + oldName + " → " + target.name() + "；理由：" + reason);
+        transfer.setAssignedToId(target.id());
+        activityRepository.save(transfer);
         audit(actor, "REQUIREMENT_TRANSFERRED", req, "转派需求「" + abbreviate(req.getTitle(), 80) + "」："
                         + oldName + " → " + target.name(),
                 "assigneeId=" + oldAssigneeId + ", assigneeName=" + oldName,

@@ -28,6 +28,7 @@ import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.stream.Collectors;
@@ -52,7 +53,8 @@ public class EmployeeService {
                                              int page, int size) {
         int safeSize = Math.min(Math.max(size, 1), 100);
         int safePage = Math.max(page, 0);
-        String kw = keyword == null || keyword.isBlank() ? null : keyword.trim();
+        // PostgreSQL 在 concat 中会将无类型的 null 参数推断为 bytea。
+        String kw = keyword == null ? "" : keyword.strip();
         Page<Employee> result = employeeRepository.search(kw, departmentId, status, PageRequest.of(safePage, safeSize));
         Map<Long, String> deptNames = departmentNames();
         return PageResult.from(result, e -> toResponse(e, deptNames.get(e.getDepartmentId())));
@@ -91,15 +93,23 @@ public class EmployeeService {
         Employee employee = requireEmployee(id);
         Department department = requireActiveDepartment(request.departmentId());
         String before = snapshot(employee);
+        String title = trimToNull(request.title());
+        String summary = "更新员工资料 " + employee.getEmployeeNo();
+        if (!department.getId().equals(employee.getDepartmentId())) {
+            summary += " · 调入" + department.getName();
+        }
+        if (!Objects.equals(employee.getTitle(), title)) {
+            summary += " · 岗位由" + Objects.toString(employee.getTitle(), "未指定") + "变更为" + Objects.toString(title, "未指定");
+        }
         employee.setName(request.name().trim());
         employee.setEmail(trimToNull(request.email()));
-        employee.setTitle(trimToNull(request.title()));
+        employee.setTitle(title);
         employee.setDepartmentId(department.getId());
         auditRecorder.record(AuditEntry.builder()
                 .actor(actor)
                 .action("EMPLOYEE_UPDATED")
                 .resource("EMPLOYEE", employee.getId())
-                .summary("更新员工资料 " + employee.getEmployeeNo())
+                .summary(summary)
                 .before(before)
                 .after(snapshot(employee))
                 .build());

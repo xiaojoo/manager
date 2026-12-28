@@ -7,8 +7,9 @@
  *      E2E_HEADED=1 npm run e2e         有头模式观察
  *
  * 流程：张伟创建需求并提交 → 李娜分诊、接受到待领取池、分派给赵敏 → 赵敏登记工时并提交验收
- *       → 刘洋验收通过 → 张伟提交反馈、评论、查看动态 → 走查项目 / 成员与权限 / 审计页面。
- * 期间在页面右上角通过“当前身份”下拉真实切换账号，验证抽屉无需关闭即可按新身份刷新。
+ *       → 刘洋验收通过 → 张伟提交反馈、评论、查看动态 → 走查项目 / 成员与权限 / 审计页面
+ *       → 员工工作流拓扑（切换任务 / 成员 / HR 流程下钻）→ 赵敏登记提交并下钻代码与差异
+ *       → 李娜登记发布并经版本下钻提交、文件差异与发布。
  */
 import { chromium } from 'playwright-core';
 import fs from 'node:fs';
@@ -330,6 +331,129 @@ async function main() {
     await page.waitForTimeout(800);
     await shot('08-outbox.png');
     ok('审计日志与 Outbox 页签渲染正常');
+  });
+
+  const graph = page.getByRole('region', { name: '员工工作流拓扑画布' });
+  const nodeDrawer = () => page.locator('.drawer.open');
+  const closeNodeDrawer = async () => {
+    await nodeDrawer().locator('.d-close').click();
+    await page.waitForFunction(() => !document.querySelector('.drawer.open'), null, { timeout: 5000 });
+  };
+  const commit = Date.now().toString(16);
+  const version = `test-${stamp}`;
+  const openDelivery = async (user) => {
+    await page.goto(`${BASE}/requirements`, { waitUntil: 'networkidle' });
+    await switchUser(user);
+    await openNewRequirement();
+    await drawer().getByRole('link', { name: '查看工作流拓扑' }).click();
+    await expectText(graph, stamp);
+  };
+
+  await step('管理员：员工工作流拓扑切换员工、任务并下钻 HR 流程', async () => {
+    await page.goto(`${BASE}/org`, { waitUntil: 'networkidle' });
+    await page.getByRole('link', { name: '赵敏', exact: true }).click();
+    await expectText(page.locator('.empwrap'), '赵敏');
+    await graph.locator('.tcard[data-card="task"]').waitFor({ state: 'visible', timeout: 10000 });
+    ok('从员工目录进入员工工作流拓扑画布，默认加载真实任务');
+    await graph.locator('.taskchip .chip').click();
+    await graph.locator('.task-pop .task-opt').filter({ hasText: stamp }).click();
+    await expectText(graph.locator('.tcard[data-card="task"]'), stamp);
+    await expectText(graph.locator('.tcard[data-card="requester"]'), '张伟');
+    await expectText(graph.locator('.tcard[data-card="assignee"]'), '赵敏');
+    await expectText(graph.locator('.tcard[data-card="test"]'), '刘洋');
+    ok('任务核心展示发起者、执行人、测试者与最终发布');
+
+    await graph.locator('.tcard[data-card="participants"]').click();
+    await expectText(nodeDrawer(), '成员与职责');
+    await expectText(nodeDrawer(), '刘洋');
+    await nodeDrawer().locator('.wf-person').filter({ hasText: '刘洋' }).getByRole('button', { name: /查看工作流/ }).click();
+    await expectText(page.locator('.empwrap'), '刘洋');
+    await expectText(graph.locator('.tcard[data-card="task"]'), stamp);
+    ok('切换参与者后保留同一任务上下文并显示其工作流');
+
+    await graph.locator('.tcard[data-card="hr"] .mini').click();
+    await expectText(page.locator('.drillbar'), 'HR 流程拓扑');
+    const dirCard = graph.locator('.tcard[data-card^="dir-event-"]').filter({ hasText: '建立员工档案' });
+    await dirCard.click();
+    await expectText(nodeDrawer(), '建立员工档案');
+    await expectText(nodeDrawer(), '员工目录');
+    await closeNodeDrawer();
+    await page.locator('.drillbar .back').click();
+    ok('HR 流程下钻显示来自员工目录与人事流程的真实记录');
+  });
+
+  await step('赵敏：登记代码变更，下钻提交、文件与代码差异', async () => {
+    await openDelivery('ZHAOMIN');
+    await graph.locator('.tcard[data-card="code"]').click();
+    await expectText(nodeDrawer(), '0 个提交');
+    await nodeDrawer().getByRole('button', { name: /登记代码变更/ }).click();
+    const modal = visibleModal('登记代码变更');
+    await fillInput(modal, '提交标题', '完善登录页读屏支持');
+    await fillInput(modal, '提交哈希', commit);
+    await fillInput(modal, '分支', 'fix/login-a11y');
+    await pickSelect(modal, '提交状态', '已合并');
+    await fillInput(modal, '文件变更', '12\t2\tsrc/Login.tsx\n6 0 tests/login accessible.ts');
+    await fillInput(modal, '代码差异', [
+      'diff --git a/src/Login.tsx b/src/Login.tsx',
+      '@@ -1 +1 @@',
+      '-<input />',
+      '+<input aria-label="用户名" />',
+    ].join('\n'));
+    await modal.getByRole('button', { name: /保\s*存/ }).click();
+    await modal.waitFor({ state: 'hidden' });
+    await expectText(nodeDrawer(), commit.slice(0, 8));
+    ok('登记代码变更后拓扑抽屉实时刷新提交记录');
+
+    await nodeDrawer().getByRole('button', { name: /下钻代码变更拓扑/ }).click();
+    await expectText(page.locator('.drillbar'), '代码变更');
+    await expectText(graph.locator('.tcard[data-card^="change-"]'), commit.slice(0, 8));
+    await graph.locator('.tcard[data-card^="change-"]').first().click();
+    await expectText(nodeDrawer(), '改动文件');
+    await expectText(nodeDrawer(), 'tests/login accessible.ts');
+    await expectText(nodeDrawer().locator('.wf-file').filter({ hasText: 'tests/login accessible.ts' }), '+6');
+    await expectText(nodeDrawer().locator('pre'), '+<input aria-label="用户名" />');
+    ok('下钻到提交后按需加载统一差异并显示改动文件');
+    await closeNodeDrawer();
+    await page.locator('.drillbar .back').click();
+    await expectText(graph.locator('.tcard[data-card="release"]'), '尚未登记发布');
+    ok('代码变更已合并但未发布，任务画布提示待发布');
+  });
+
+  await step('李娜：登记发布，通过版本反查提交、文件与差异', async () => {
+    await openDelivery('LINA');
+    await graph.locator('.tcard[data-card="release"]').click();
+    await expectText(nodeDrawer(), '暂无发布记录');
+    await nodeDrawer().getByRole('button', { name: /登记发布/ }).click();
+    const modal = visibleModal('登记发布');
+    await fillInput(modal, '发布版本', version);
+    await fillInput(modal, '发布环境', '测试环境');
+    await pickSelect(modal, '关联提交', commit);
+    await fillInput(modal, '发布说明', '无障碍回归通过');
+    await modal.getByRole('button', { name: /保\s*存/ }).click();
+    await modal.waitFor({ state: 'hidden' });
+    await expectText(nodeDrawer(), version);
+    await closeNodeDrawer();
+    await page.reload({ waitUntil: 'networkidle' });
+    await expectText(graph.locator('.tcard[data-card="release"]'), version);
+    ok('刷新后发布记录仍保存在真实数据库中');
+
+    await graph.locator('.tcard[data-card="release"] .mini').click();
+    await expectText(page.locator('.drillbar'), version);
+    await graph.locator('.tcard[data-card="rel-change"]').click();
+    await expectText(nodeDrawer(), 'src/Login.tsx');
+    await expectText(nodeDrawer().locator('pre'), '-<input />');
+    await nodeDrawer().locator('.wf-file').filter({ hasText: 'src/Login.tsx' }).click();
+    await expectText(nodeDrawer(), '文件代码差异');
+    await expectText(nodeDrawer().locator('pre'), '-<input />');
+    await nodeDrawer().getByRole('button', { name: /打开所属提交/ }).click();
+    await expectText(nodeDrawer(), '关联发布');
+    await nodeDrawer().locator('.wf-row').filter({ hasText: version }).click();
+    await expectText(nodeDrawer(), '无障碍回归通过');
+    await shot('09-workflow-release.png');
+    ok('从发布版本下钻关联提交与文件差异，并可回到对应发布');
+    await closeNodeDrawer();
+    await page.locator('.drillbar .back').click();
+    await shot('10-workflow-topology.png');
   });
 }
 

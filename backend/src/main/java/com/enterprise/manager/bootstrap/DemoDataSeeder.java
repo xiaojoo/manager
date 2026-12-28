@@ -33,6 +33,13 @@ import com.enterprise.manager.modules.requirement.dto.RequirementDetailResponse;
 import com.enterprise.manager.modules.requirement.enums.RequirementPriority;
 import com.enterprise.manager.modules.requirement.enums.RequirementType;
 import com.enterprise.manager.modules.requirement.service.RequirementService;
+import com.enterprise.manager.modules.topology.entity.CodeChange;
+import com.enterprise.manager.modules.topology.entity.CodeChange.FileChange;
+import com.enterprise.manager.modules.topology.entity.HrWorkflowEvent;
+import com.enterprise.manager.modules.topology.entity.TaskRelease;
+import com.enterprise.manager.modules.topology.repository.CodeChangeRepository;
+import com.enterprise.manager.modules.topology.repository.HrWorkflowEventRepository;
+import com.enterprise.manager.modules.topology.repository.TaskReleaseRepository;
 import com.enterprise.manager.security.CurrentUser;
 import com.enterprise.manager.security.PlatformRole;
 import org.slf4j.Logger;
@@ -42,6 +49,7 @@ import org.springframework.boot.ApplicationRunner;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.sql.Timestamp;
@@ -74,12 +82,17 @@ public class DemoDataSeeder implements ApplicationRunner {
     private final RequirementService requirementService;
     private final EvaluationService evaluationService;
     private final JdbcTemplate jdbcTemplate;
+    private final CodeChangeRepository codeChangeRepository;
+    private final HrWorkflowEventRepository hrWorkflowEventRepository;
+    private final TaskReleaseRepository taskReleaseRepository;
 
     public DemoDataSeeder(DepartmentRepository departmentRepository, EmployeeRepository employeeRepository,
                           OrgService orgService, EmployeeService employeeService,
                           ExternalAccountService externalAccountService, ProjectService projectService,
                           ProjectMemberService projectMemberService, RequirementService requirementService,
-                          EvaluationService evaluationService, JdbcTemplate jdbcTemplate) {
+                          EvaluationService evaluationService, JdbcTemplate jdbcTemplate,
+                          CodeChangeRepository codeChangeRepository, HrWorkflowEventRepository hrWorkflowEventRepository,
+                          TaskReleaseRepository taskReleaseRepository) {
         this.departmentRepository = departmentRepository;
         this.employeeRepository = employeeRepository;
         this.orgService = orgService;
@@ -90,9 +103,13 @@ public class DemoDataSeeder implements ApplicationRunner {
         this.requirementService = requirementService;
         this.evaluationService = evaluationService;
         this.jdbcTemplate = jdbcTemplate;
+        this.codeChangeRepository = codeChangeRepository;
+        this.hrWorkflowEventRepository = hrWorkflowEventRepository;
+        this.taskReleaseRepository = taskReleaseRepository;
     }
 
     @Override
+    @Transactional
     public void run(ApplicationArguments args) {
         if (employeeRepository.count() > 0 || departmentRepository.count() > 0) {
             log.info("检测到已有数据，跳过演示数据初始化");
@@ -399,6 +416,184 @@ public class DemoDataSeeder implements ApplicationRunner {
         requirementService.startTriage(r18.id(), cu(lina));
         requirementService.acceptPool(r18.id(), cu(lina));
         backdate(r18.id(), 1, null);
+
+        seedTopologyFacts(portal.id(), datahub.id(), r1.id(), r2.id(), r3.id(), r13.id(), r14.id(), r18.id(),
+                zhangwei.id(), lina.id(), wangqiang.id(), zhaomin.id(), liuyang.id(), sunlei.id());
+    }
+
+    private void seedTopologyFacts(Long portalId, Long datahubId, Long r1, Long r2, Long r3, Long r13, Long r14,
+                                   Long r18, Long zhangwei, Long lina, Long wangqiang, Long zhaomin,
+                                   Long liuyang, Long sunlei) {
+        Instant now = Instant.now();
+        CodeChange sso = codeChangeRepository.save(new CodeChange(portalId, r1, wangqiang, "a84f91c2", "feature/sso-login",
+                "接入 Keycloak OIDC 登录", "统一密码登录与 SSO 回调，补齐异常态页面与会话刷新。",
+                List.of(new FileChange("src/auth/OidcCallback.tsx", 112, 10),
+                        new FileChange("src/pages/Login.tsx", 136, 52),
+                        new FileChange("src/auth/session.ts", 38, 12)),
+                "MERGED", now.minusSeconds(6 * 86_400L)));
+        codeChangeRepository.savePatch(sso.getId(), SSO_PATCH);
+        CodeChange mobile = codeChangeRepository.save(new CodeChange(portalId, r2, zhaomin, "f20d7b1e", "fix/mobile-layout",
+                "修复移动端表单溢出", "调整断点、表格容器和导航折叠逻辑，等待返工项复测。",
+                List.of(new FileChange("src/styles/mobile.css", 95, 23), new FileChange("src/components/Nav.tsx", 69, 16)),
+                "REVIEW", now.minusSeconds(4 * 86_400L)));
+        codeChangeRepository.savePatch(mobile.getId(), MOBILE_PATCH);
+        codeChangeRepository.save(new CodeChange(portalId, r3, zhaomin, "7be3a9d0", "perf/home-lcp",
+                "拆分首屏资源并启用懒加载", "按瀑布图拆分入口资源，加入图片懒加载和静态缓存头。",
+                List.of(new FileChange("src/pages/Home.tsx", 178, 90), new FileChange("vite.config.ts", 33, 2)),
+                "IN_PROGRESS", now.minusSeconds(2 * 86_400L)));
+        CodeChange warehouse = codeChangeRepository.save(new CodeChange(datahubId, r13, wangqiang,
+                "c3d15f87", "feature/warehouse-layer", "完成数据仓库分层建模", "新增 ODS、DWD、DWS 分层脚本并补充回归校验。",
+                List.of(new FileChange("sql/ods/orders.sql", 128, 14), new FileChange("sql/dwd/order_detail.sql", 204, 65),
+                        new FileChange("sql/dws/daily_sales.sql", 172, 38), new FileChange("tests/warehouse.sql", 78, 11)),
+                "MERGED", now.minusSeconds(8 * 86_400L)));
+        codeChangeRepository.savePatch(warehouse.getId(), WAREHOUSE_PATCH);
+        CodeChange warehouseTests = codeChangeRepository.save(new CodeChange(datahubId, r13, wangqiang,
+                "d91e2b44", "feature/warehouse-layer", "补齐 DWS 日汇总回归校验", "增加日销售额回溯比对与空值断言，覆盖三层依赖。",
+                List.of(new FileChange("sql/dws/daily_sales.sql", 12, 6), new FileChange("tests/dws_daily_sales.sql", 64, 2)),
+                "MERGED", now.minusSeconds(7 * 86_400L - 3_600L)));
+        codeChangeRepository.savePatch(warehouseTests.getId(), WAREHOUSE_TESTS_PATCH);
+        taskReleaseRepository.save(new TaskRelease(r13, warehouse.getId(), lina, "v1.2.0", "生产环境",
+                "完成三层数据模型上线，订单明细和日销售额回归校验通过。", now.minusSeconds(2 * 86_400L)));
+        taskReleaseRepository.save(new TaskRelease(r1, sso.getId(), lina, "v1.1.0", "生产环境",
+                "统一登录页与 SSO 全链路上线，账号密码与 Keycloak 登录均已验证。", now.minusSeconds(86_400L)));
+        codeChangeRepository.save(new CodeChange(datahubId, r14, sunlei, "2a0cbd49", "feat/metric-dictionary",
+                "统一指标口径与数据字典", "补充指标定义、责任人和变更审批字段。",
+                List.of(new FileChange("models/metrics.yml", 278, 32), new FileChange("sql/metrics.sql", 66, 19)),
+                "REVIEW", now.minusSeconds(3 * 86_400L)));
+        codeChangeRepository.save(new CodeChange(datahubId, r18, wangqiang, "bb17ed32", "fix/excel-utf8",
+                "修复 Excel 导出中文乱码", "显式指定 UTF-8 编码并增加 WPS / Excel 回归用例。",
+                List.of(new FileChange("src/export/ExcelWriter.java", 38, 15), new FileChange("tests/ExcelWriterTest.java", 58, 3)),
+                "READY", now.minusSeconds(6 * 3_600L)));
+
+        // 演示账号先建档，再开始跟踪项目及人事事件。
+        jdbcTemplate.update("""
+                update audit_logs set occurred_at = case action
+                    when 'EMPLOYEE_CREATED' then cast(? as timestamp with time zone)
+                    else cast(? as timestamp with time zone) end
+                where resource_type = 'EMPLOYEE'
+                """, Timestamp.from(now.minusSeconds(15 * 86_400L)), Timestamp.from(now.minusSeconds(14 * 86_400L)));
+        saveHrEvent(zhangwei, "ROLE_CHANGED", "项目经理角色确认", "PORTAL 与 DATAHUB 项目经理权限已同步", "COMPLETED", now.minusSeconds(10 * 86_400L));
+        saveHrEvent(zhangwei, "PROMOTION", "高级项目经理任命", "任命为高级项目经理，统筹两个交付项目", "COMPLETED", now.minusSeconds(18 * 86_400L));
+        saveHrEvent(lina, "EXTERNAL_SYNC", "飞书身份已绑定", "飞书账号 lina.fs 映射到员工目录", "COMPLETED", now.minusSeconds(9 * 86_400L));
+        saveHrEvent(lina, "ROLE_CHANGED", "产品负责人任命", "负责产品设计部需求规划与 DATAHUB 产品口径", "COMPLETED", now.minusSeconds(16 * 86_400L));
+        saveHrEvent(wangqiang, "ONBOARDING", "后端工程师入职流程", "员工档案、研发中心岗位与项目执行权限已初始化", "COMPLETED", now.minusSeconds(21 * 86_400L));
+        saveHrEvent(wangqiang, "DEPARTMENT_TRANSFER", "研发中心岗位确认", "后端工程师岗位与项目执行权限已同步", "COMPLETED", now.minusSeconds(7 * 86_400L));
+        saveHrEvent(wangqiang, "ACCESS_REQUEST", "数据中台项目权限申请", "DATAHUB 执行人权限与数据仓库模型库访问待复核", "PENDING", now.minusSeconds(12 * 3_600L));
+        saveHrEvent(zhaomin, "ONBOARDING", "前端工程师入职流程", "账号、部门、项目成员关系已完成初始化", "COMPLETED", now.minusSeconds(12 * 86_400L));
+        saveHrEvent(zhaomin, "EXTERNAL_SYNC", "钉钉账号映射复核", "钉钉账号 zhaomin.dd 与员工目录映射关系复核通过", "COMPLETED", now.minusSeconds(4 * 86_400L));
+        saveHrEvent(liuyang, "ROLE_CHANGED", "验收人权限复核", "PORTAL / DATAHUB 验收权限通过复核", "COMPLETED", now.minusSeconds(5 * 86_400L));
+        saveHrEvent(liuyang, "TRAINING", "质量验收专项培训结业", "完成验收清单编制与缺陷分级培训", "COMPLETED", now.minusSeconds(14 * 86_400L));
+        saveHrEvent(sunlei, "ACCESS_REQUEST", "数据项目访问申请", "DATAHUB 项目成员与数据字典模块权限待复核", "PENDING", now.minusSeconds(18 * 3_600L));
+    }
+
+    private static final String WAREHOUSE_PATCH = """
+            diff --git a/sql/ods/orders.sql b/sql/ods/orders.sql
+            new file mode 100644
+            --- /dev/null
+            +++ b/sql/ods/orders.sql
+            @@ -0,0 +1,8 @@
+            +create table if not exists ods_orders (
+            +    order_id      varchar(32) primary key,
+            +    user_id       varchar(32) not null,
+            +    order_status  varchar(16) not null,
+            +    total_amount  numeric(12,2) not null,
+            +    paid_at       timestamptz,
+            +    created_at    timestamptz not null default now()
+            +);
+            diff --git a/sql/dwd/order_detail.sql b/sql/dwd/order_detail.sql
+            --- a/sql/dwd/order_detail.sql
+            +++ b/sql/dwd/order_detail.sql
+            @@ -1,4 +1,10 @@
+            --- 旧版明细宽表，字段口径未统一
+            -drop table if exists dwd_order_detail;
+            +create table if not exists dwd_order_detail as
+            +select o.order_id,
+            +       o.user_id,
+            +       o.order_status,
+            +       o.total_amount,
+            +       o.paid_at
+            +from ods_orders o
+            +where o.order_status <> 'CANCELLED';
+            diff --git a/sql/dws/daily_sales.sql b/sql/dws/daily_sales.sql
+            new file mode 100644
+            --- /dev/null
+            +++ b/sql/dws/daily_sales.sql
+            @@ -0,0 +1,5 @@
+            +create table if not exists dws_daily_sales as
+            +select cast(paid_at as date) as stat_date,
+            +       count(distinct order_id) as order_cnt,
+            +       sum(total_amount) as gmv
+            +from dwd_order_detail
+            +group by 1;
+            """;
+
+    private static final String WAREHOUSE_TESTS_PATCH = """
+            diff --git a/sql/dws/daily_sales.sql b/sql/dws/daily_sales.sql
+            --- a/sql/dws/daily_sales.sql
+            +++ b/sql/dws/daily_sales.sql
+            @@ -1,5 +1,5 @@
+             create table if not exists dws_daily_sales as
+             select cast(paid_at as date) as stat_date,
+                    count(distinct order_id) as order_cnt,
+            -       sum(total_amount) as gmv
+            +       coalesce(sum(total_amount), 0) as gmv
+             from dwd_order_detail
+             group by 1;
+            diff --git a/tests/dws_daily_sales.sql b/tests/dws_daily_sales.sql
+            new file mode 100644
+            --- /dev/null
+            +++ b/tests/dws_daily_sales.sql
+            @@ -0,0 +1,5 @@
+            +-- 校验：DWS 日汇总行数、GMV 非空且与 DWD 明细一致
+            +select case when count(*) = 0 then 'FAIL: dws_daily_sales is empty' end
+            +from dws_daily_sales;
+            +select case when gmv is null then 'FAIL: gmv is null' end
+            +from dws_daily_sales;
+            """;
+
+    private static final String SSO_PATCH = """
+            diff --git a/src/auth/OidcCallback.tsx b/src/auth/OidcCallback.tsx
+            --- a/src/auth/OidcCallback.tsx
+            +++ b/src/auth/OidcCallback.tsx
+            @@ -12,6 +12,10 @@ export function OidcCallback() {
+               const navigate = useNavigate();
+            +  useEffect(() => {
+            +    const code = new URLSearchParams(location.search).get('code');
+            +    if (!code) { setError('缺少授权码'); return; }
+            +    exchangeSession(code).then(saveSession).catch(() => setError('单点登录失败，请重试'));
+            +  }, []);
+               return <LoginFrame title="正在完成单点登录…" />;
+             }
+            diff --git a/src/auth/session.ts b/src/auth/session.ts
+            --- a/src/auth/session.ts
+            +++ b/src/auth/session.ts
+            @@ -1,3 +1,8 @@
+            +const KEY = 'portal.session';
+            +export function saveSession(session: Session) {
+            +  sessionStorage.setItem(KEY, JSON.stringify({ ...session, expiresAt: Date.now() + 8 * 3600_000 }));
+            +}
+            +export function loadSession(): Session | null {
+            +  const raw = sessionStorage.getItem(KEY);
+            +  return raw ? JSON.parse(raw) : null;
+            +}
+             export type Session = { token: string; redirectTo?: string };
+            """;
+
+    private static final String MOBILE_PATCH = """
+            diff --git a/src/styles/mobile.css b/src/styles/mobile.css
+            --- a/src/styles/mobile.css
+            +++ b/src/styles/mobile.css
+            @@ -1,4 +1,7 @@
+             @media (max-width: 768px) {
+               .form-grid { grid-template-columns: 1fr; }
+            +  .table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+            +  .nav-links { display: none; }
+            +  .nav-links.open { display: flex; flex-direction: column; }
+             }
+            """;
+
+    private void saveHrEvent(Long employeeId, String type, String title, String detail, String status, Instant occurredAt) {
+        hrWorkflowEventRepository.save(new HrWorkflowEvent(employeeId, type, title, detail, status, occurredAt));
     }
 
     private CurrentUser cu(EmployeeResponse employee) {
@@ -418,23 +613,51 @@ public class DemoDataSeeder implements ApplicationRunner {
      * 已完成需求把完成时间设为 completedDaysAgo 天前的下午。
      */
     private void backdate(Long requirementId, int daysAgo, Integer completedDaysAgo) {
+        // 同一事务内先刷入业务变更，避免提交时的 JPA 更新覆盖回填时间。
+        employeeRepository.flush();
         Instant created = LocalDate.now().minusDays(daysAgo).atTime(9, 30).atZone(ZONE).toInstant();
         Instant submitted = created.plusSeconds(3600);
         Instant started = created.plusSeconds(7200);
+        Instant last = completedDaysAgo == null ? started.plusSeconds(3600)
+                : LocalDate.now().minusDays(completedDaysAgo).atTime(17, 0).atZone(ZONE).toInstant();
         jdbcTemplate.update("""
                         update requirements
                            set created_at = ?,
                                updated_at = ?,
-                               submitted_at = case when submitted_at is null then null else ? end,
-                               started_at = case when started_at is null then null else ? end
+                               submitted_at = case when submitted_at is null then submitted_at else ? end,
+                               started_at = case when started_at is null then started_at else ? end
                          where id = ?
                         """,
-                Timestamp.from(created), Timestamp.from(started), Timestamp.from(submitted),
+                Timestamp.from(created), Timestamp.from(last), Timestamp.from(submitted),
                 Timestamp.from(started), requirementId);
         if (completedDaysAgo != null) {
-            Instant completed = LocalDate.now().minusDays(completedDaysAgo).atTime(17, 0).atZone(ZONE).toInstant();
             jdbcTemplate.update("update requirements set completed_at = ? where id = ?",
-                    Timestamp.from(completed), requirementId);
+                    Timestamp.from(last), requirementId);
         }
+        jdbcTemplate.update("update acceptance_records set created_at = ? where requirement_id = ?",
+                Timestamp.from(last), requirementId);
+        List<Long> activityIds = jdbcTemplate.queryForList(
+                "select id from requirement_activities where requirement_id = ? order by id", Long.class, requirementId);
+        for (int i = 0; i < activityIds.size(); i++) {
+            Instant time = switch (i) {
+                case 0 -> created;
+                case 1 -> submitted;
+                case 2 -> submitted.plusSeconds(900);
+                case 3 -> submitted.plusSeconds(1800);
+                case 4 -> started;
+                default -> last.minusSeconds(300L * (activityIds.size() - 1 - i));
+            };
+            jdbcTemplate.update("update requirement_activities set created_at = ? where id = ?",
+                    Timestamp.from(time), activityIds.get(i));
+        }
+        jdbcTemplate.update("""
+                        update audit_logs set occurred_at = case action
+                            when 'EVALUATION_SAVED' then ?
+                            when 'CHECKLIST_UPDATED' then ?
+                            when 'FEEDBACK_SUBMITTED' then ?
+                            else occurred_at end
+                        where resource_type = 'REQUIREMENT' and resource_id = ?
+                        """, Timestamp.from(submitted.plusSeconds(2100)), Timestamp.from(started.plusSeconds(600)),
+                Timestamp.from(last.plusSeconds(3600)), requirementId);
     }
 }

@@ -7,7 +7,7 @@ import {
   RiseOutlined,
   WarningOutlined,
 } from '@ant-design/icons';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { reportApi } from '../api/endpoints';
 import { describeError } from '../api/http';
 import type { DashboardOverviewResponse, ProjectOverview, RequirementStatus } from '../api/types';
@@ -294,7 +294,11 @@ export default function OverviewPage() {
                     <div key={item.employeeId}>
                       <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12.5, marginBottom: 4 }}>
                         <span>
-                          <strong>{item.name}</strong>
+                          {me?.employeeId === item.employeeId || me?.platformRoles.length ? (
+                            <Link to={`/topology?employeeId=${item.employeeId}`} title="查看员工工作流拓扑">
+                              <strong>{item.name}</strong>
+                            </Link>
+                          ) : <strong>{item.name}</strong>}
                           <span className="muted" style={{ marginLeft: 8 }}>
                             {item.title ?? item.employeeNo}
                           </span>

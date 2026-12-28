@@ -25,6 +25,7 @@ import {
   Typography,
 } from 'antd';
 import dayjs, { type Dayjs } from 'dayjs';
+import { Link } from 'react-router-dom';
 import {
   evaluationApi,
   projectApi,
@@ -100,7 +101,7 @@ const DANGER_ACTIONS = new Set<RequirementAction>(['REJECT', 'CANCEL']);
 
 export default function RequirementDetailDrawer({ open, requirementId, onClose, onChanged }: Props) {
   const { message } = App.useApp();
-  const { version } = useAuth();
+  const { me, version } = useAuth();
   const [detail, setDetail] = useState<RequirementDetailResponse | null>(null);
   const [bundle, setBundle] = useState<EvaluationBundleResponse | null>(null);
   const [members, setMembers] = useState<ProjectMemberResponse[]>([]);
@@ -381,6 +382,14 @@ export default function RequirementDetailDrawer({ open, requirementId, onClose, 
   const checklistDone = checklistDraft.filter((i) => i.done).reduce((sum, item) => sum + (item.weight || 0), 0);
   const draftPercent = checklistTotal > 0 ? Math.round((checklistDone * 1000) / checklistTotal) / 10 : 0;
 
+  const involved = detail && me && (
+    [detail.requesterId, detail.assigneeId, detail.businessOwnerId].includes(me.employeeId)
+    || bundle?.acceptanceRecords.some((review) => review.reviewerId === me.employeeId)
+    || activities.some((entry) => entry.actorId === me.employeeId)
+  );
+  const workflowEmployeeId = me?.platformRoles.length
+    ? detail?.assigneeId ?? detail?.requesterId
+    : involved ? me?.employeeId : null;
   const drawerTitle = detail ? (
     <div style={{ paddingRight: 12 }}>
       <Space size={8} wrap style={{ marginBottom: 6 }}>
@@ -391,6 +400,11 @@ export default function RequirementDetailDrawer({ open, requirementId, onClose, 
         <span className="muted" style={{ fontSize: 12 }}>
           #{detail.id} · {detail.projectName}（{detail.projectCode}）
         </span>
+        {workflowEmployeeId && (
+          <Link style={{ fontSize: 13 }} to={`/topology?employeeId=${workflowEmployeeId}&requirementId=${detail.id}`}>
+            查看工作流拓扑
+          </Link>
+        )}
       </Space>
       <Typography.Title level={4} style={{ margin: 0, fontSize: 17 }}>
         {detail.title}

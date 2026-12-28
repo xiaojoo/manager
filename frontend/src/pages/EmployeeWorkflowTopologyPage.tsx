@@ -1,0 +1,1348 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import {
+  AppstoreOutlined,
+  ApartmentOutlined,
+  BellOutlined,
+  CheckOutlined,
+  DatabaseOutlined,
+  DownOutlined,
+  EllipsisOutlined,
+  ExpandOutlined,
+  FullscreenOutlined,
+  InboxOutlined,
+  LeftOutlined,
+  LineChartOutlined,
+  PauseCircleOutlined,
+  PlayCircleOutlined,
+  PlusOutlined,
+  ProjectOutlined,
+  ReloadOutlined,
+  RightOutlined,
+  SearchOutlined,
+  TeamOutlined,
+} from '@ant-design/icons';
+import dayjs from 'dayjs';
+import { evaluationApi, identityApi, notificationApi, projectApi, requirementApi, topologyApi } from '../api/endpoints';
+import { describeError } from '../api/http';
+import type {
+  EmployeeResponse,
+  EmployeeWorkflowTopologyResponse,
+  EvaluationBundleResponse,
+  ProjectResponse,
+  RequirementSummaryResponse,
+  WorkflowTaskNode,
+} from '../api/types';
+import { useAuth } from '../auth/AuthContext';
+import WorkflowNodeDrawer from './WorkflowNodeDrawer';
+import {
+  STAGE_HEIGHT,
+  STAGE_WIDTH,
+  buildDrillCanvas,
+  buildHrCanvas,
+  buildMilestones,
+  buildTaskCanvas,
+  statusLabel,
+} from './workflowCanvas';
+import type { CanvasModel, CardSpec, DrillState, NodeTarget } from './workflowCanvas';
+import '../styles/topology.css';
+
+const ZONES = [
+  { key: 'all', label: '全部' },
+  { key: 'origin', label: '发起' },
+  { key: 'execute', label: '执行' },
+  { key: 'delivery', label: '验收' },
+  { key: 'flow', label: '流程' },
+] as const;
+type ZoneKey = (typeof ZONES)[number]['key'];
+
+interface ToastItem {
+  id: number;
+  text: string;
+}
+
+const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
+
+const pillClass = (status: string) => {
+  if (status === 'DONE') return 'ok';
+  if (['IN_PROGRESS', 'IN_REVIEW', 'REWORK', 'ON_HOLD'].includes(status)) return 'sync';
+  if (['OPEN', 'SUBMITTED', 'TRIAGE'].includes(status)) return 'ro';
+  return 'gray';
+};
+
+const DRILL_TITLE: Record<DrillState['kind'], string> = {
+  'code-list': '代码变更拓扑',
+  commit: '提交文件拓扑',
+  test: '测试验收拓扑',
+  release: '发布拓扑',
+  hr: 'HR 流程拓扑',
+};
+
+export default function EmployeeWorkflowTopologyPage() {
+  const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const { me } = useAuth();
+  const currentUser = me!;
+  const isAdmin = currentUser.platformRoles.some((role) => role === 'PLATFORM_ADMIN' || role === 'ORG_ADMIN');
+
+  const initialEmployeeId = (() => {
+    const raw = Number(searchParams.get('employeeId'));
+    if (!raw) return null;
+    return isAdmin ? raw : currentUser.employeeId;
+  })();
+
+  /* ------------------------------- 页面核心状态 ------------------------------- */
+  const [targetEmployeeId, setTargetEmployeeId] = useState<number | null>(initialEmployeeId);
+  const [workflow, setWorkflow] = useState<EmployeeWorkflowTopologyResponse | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [refreshTick, setRefreshTick] = useState(0);
+  const [syncAt, setSyncAt] = useState<string>('');
+  const [taskId, setTaskId] = useState<number | null>(null);
+  const [bundle, setBundle] = useState<EvaluationBundleResponse | null>(null);
+  const [projects, setProjects] = useState<ProjectResponse[]>([]);
+  const [reqs, setReqs] = useState<RequirementSummaryResponse[]>([]);
+  const [chartLoading, setChartLoading] = useState(true);
+  const [unread, setUnread] = useState(0);
+  const [drill, setDrill] = useState<DrillState | null>(null);
+  const [detail, setDetail] = useState<NodeTarget | null>(null);
+  const [activeCard, setActiveCard] = useState<string | null>(null);
+  const [focusCard, setFocusCard] = useState<string | null>(null);
+  const [selectedTick, setSelectedTick] = useState<string | null>(null);
+
+  /* ------------------------------- 画布交互状态 ------------------------------- */
+  const [query, setQuery] = useState('');
+  const [zoneFilter, setZoneFilter] = useState<ZoneKey>('all');
+  const [paused, setPaused] = useState(false);
+  const [dockCollapsed, setDockCollapsed] = useState(false);
+  const [zoom, setZoom] = useState(0.86);
+  const [offset, setOffset] = useState({ x: 0, y: 0 });
+  const [panning, setPanning] = useState(false);
+  const [canvasSize, setCanvasSize] = useState({ w: 1280, h: 500 });
+  const [hoverBar, setHoverBar] = useState<number | null>(null);
+
+  /* ------------------------------- 浮层与提示 ------------------------------- */
+  const [empOpen, setEmpOpen] = useState(false);
+  const [empQuery, setEmpQuery] = useState('');
+  const [empList, setEmpList] = useState<EmployeeResponse[]>([]);
+  const [taskOpen, setTaskOpen] = useState(false);
+  const [toasts, setToasts] = useState<ToastItem[]>([]);
+
+  const toastSeq = useRef(0);
+  const toast = useCallback((text: string) => {
+    const id = ++toastSeq.current;
+    setToasts((list) => [...list.slice(-2), { id, text }]);
+    window.setTimeout(() => setToasts((list) => list.filter((item) => item.id !== id)), 3400);
+  }, []);
+
+  const canvasRef = useRef<HTMLDivElement | null>(null);
+  const searchRef = useRef<HTMLInputElement | null>(null);
+  const fittedRef = useRef(false);
+  const taskIdRef = useRef<number | null>(null);
+  const lastLoadedEmployeeRef = useRef<number | null>(null);
+  const pendingTaskRef = useRef<number | null>(null);
+  const mountRequirementRef = useRef<number | null>(
+    searchParams.get('requirementId') ? Number(searchParams.get('requirementId')) : null,
+  );
+  const dragRef = useRef<{ x: number; y: number; ox: number; oy: number } | null>(null);
+
+  useEffect(() => {
+    taskIdRef.current = taskId;
+  }, [taskId]);
+
+  /* ------------------------------- 解析默认员工 ------------------------------- */
+  useEffect(() => {
+    if (targetEmployeeId != null) return undefined;
+    let alive = true;
+    if (!isAdmin) {
+      setTargetEmployeeId(currentUser.employeeId);
+      return undefined;
+    }
+    (async () => {
+      let empId: number | null = null;
+      try {
+        const done = await requirementApi.search({ statuses: ['DONE'], size: 20 });
+        const latest = done.items.find((item) => item.assigneeId != null) ?? done.items[0];
+        if (latest?.assigneeId) empId = latest.assigneeId;
+      } catch {
+        // 无法解析默认交付人时回退到当前登录员工
+      }
+      if (alive) setTargetEmployeeId(empId ?? currentUser.employeeId);
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [targetEmployeeId, isAdmin, currentUser.employeeId]);
+
+  /* ------------------------------- 拉取工作流 ------------------------------- */
+  useEffect(() => {
+    if (targetEmployeeId == null) return undefined;
+    let alive = true;
+    setLoading(true);
+    const firstForEmployee = lastLoadedEmployeeRef.current !== targetEmployeeId;
+    // 员工选择器显式指定：0 表示不带任务过滤，正数表示切换后定位到该任务；null 表示未指定
+    const pickedTask = pendingTaskRef.current;
+    pendingTaskRef.current = null;
+    const urlRequirementId = mountRequirementRef.current;
+    const wanted = pickedTask !== null
+      ? (pickedTask > 0 ? pickedTask : null)
+      : firstForEmployee
+        ? urlRequirementId
+        : taskIdRef.current ?? urlRequirementId;
+    lastLoadedEmployeeRef.current = targetEmployeeId;
+
+    topologyApi
+      .employeeWorkflow(targetEmployeeId)
+      .then((data) => {
+        if (!alive) return;
+        mountRequirementRef.current = null;
+        setWorkflow(data);
+        setSyncAt(data.generatedAt || new Date().toISOString());
+        setTaskId((current) => {
+          if (wanted && data.tasks.some((item) => item.id === wanted)) return wanted;
+          if (!firstForEmployee && current && data.tasks.some((item) => item.id === current)) return current;
+          const picked =
+            data.tasks.find((item) => item.status === 'DONE' && item.releases.length > 0)
+            ?? data.tasks.find((item) => item.status === 'DONE')
+            ?? data.tasks[0];
+          return picked?.id ?? null;
+        });
+      })
+      .catch((error) => {
+        if (!alive) return;
+        setWorkflow(null);
+        toast(`加载员工工作流失败：${describeError(error)}`);
+      })
+      .finally(() => {
+        if (alive) setLoading(false);
+      });
+    return () => {
+      alive = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [targetEmployeeId, refreshTick]);
+
+  /* ------------------------------- 其他真实数据 ------------------------------- */
+  useEffect(() => {
+    let alive = true;
+    projectApi.list().then((list) => alive && setProjects(list)).catch(() => undefined);
+    return () => { alive = false; };
+  }, [refreshTick]);
+
+  useEffect(() => {
+    let alive = true;
+    setChartLoading(true);
+    requirementApi
+      .search({ size: 100 })
+      .then((page) => { if (alive) setReqs(page.items); })
+      .catch(() => { if (alive) setReqs([]); })
+      .finally(() => { if (alive) setChartLoading(false); });
+    return () => { alive = false; };
+  }, [refreshTick]);
+
+  useEffect(() => {
+    let alive = true;
+    notificationApi.unreadCount().then((res) => { if (alive) setUnread(res.count ?? 0); }).catch(() => undefined);
+    return () => { alive = false; };
+  }, [refreshTick]);
+
+  /* ------------------------------- 任务与评估数据 ------------------------------- */
+  const tasks = workflow?.tasks ?? [];
+  const task: WorkflowTaskNode | null = useMemo(
+    () => tasks.find((item) => item.id === taskId) ?? null,
+    [tasks, taskId],
+  );
+  const taskKey = task?.id ?? null;
+
+  useEffect(() => {
+    if (!taskKey) {
+      setBundle(null);
+      return undefined;
+    }
+    let alive = true;
+    evaluationApi
+      .bundle(taskKey)
+      .then((data) => { if (alive) setBundle(data); })
+      .catch(() => { if (alive) setBundle(null); });
+    return () => { alive = false; };
+  }, [taskKey, refreshTick]);
+
+  /* ------------------------------- 员工选择器数据 ------------------------------- */
+  useEffect(() => {
+    if (!empOpen) return undefined;
+    let alive = true;
+    setEmpList([]);
+    const timer = window.setTimeout(() => {
+      identityApi
+        .employees({ keyword: empQuery.trim() || undefined, page: 0, size: 100 })
+        .then((page) => { if (alive) setEmpList(page.items); })
+        .catch(() => { if (alive) setEmpList([]); });
+    }, 180);
+    return () => {
+      alive = false;
+      window.clearTimeout(timer);
+    };
+  }, [empOpen, empQuery]);
+
+  /* ------------------------------- 点击外部关闭浮层 ------------------------------- */
+  useEffect(() => {
+    const onPointerDown = (event: PointerEvent) => {
+      const el = event.target as HTMLElement | null;
+      if (!el) return;
+      if (empOpen && !el.closest('.empwrap')) setEmpOpen(false);
+      if (taskOpen && !el.closest('.taskchip')) setTaskOpen(false);
+    };
+    window.addEventListener('pointerdown', onPointerDown);
+    return () => window.removeEventListener('pointerdown', onPointerDown);
+  }, [empOpen, taskOpen]);
+
+  /* ------------------------------- 画布尺寸、缩放、平移 ------------------------------- */
+  useEffect(() => {
+    const el = canvasRef.current;
+    if (!el) return undefined;
+    const update = () => {
+      const rect = el.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) setCanvasSize({ w: rect.width, h: rect.height });
+    };
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
+  const DRILL_SHIFT = 26;
+  const fitFor = useCallback((size: { w: number; h: number }, hasDrill: boolean) => {
+    if (!size.w || !size.h) return;
+    const shift = hasDrill ? DRILL_SHIFT : 0;
+    const next = Math.max(0.5, Math.min(1, Math.min((size.w - 28) / STAGE_WIDTH, (size.h - 28 - shift) / STAGE_HEIGHT)));
+    setZoom(Number(next.toFixed(3)));
+    setOffset({ x: 0, y: 0 });
+  }, []);
+
+  useEffect(() => {
+    if (!fittedRef.current && canvasSize.w > 0) {
+      fittedRef.current = true;
+      fitFor(canvasSize, false);
+    }
+  }, [canvasSize, fitFor]);
+
+  const zoomBy = useCallback((factor: number) => {
+    setZoom((prev) => {
+      const next = clamp(Number((prev * factor).toFixed(3)), 0.45, 1.7);
+      const k = next / prev;
+      setOffset((off) => ({ x: off.x * k, y: off.y * k }));
+      return next;
+    });
+  }, []);
+
+  useEffect(() => {
+    const el = canvasRef.current;
+    if (!el) return undefined;
+    const onWheel = (event: WheelEvent) => {
+      event.preventDefault();
+      const rect = el.getBoundingClientRect();
+      const mx = event.clientX - rect.left - rect.width / 2;
+      const my = event.clientY - rect.top - rect.height / 2;
+      setZoom((prev) => {
+        const next = clamp(Number((prev * (event.deltaY > 0 ? 0.93 : 1.07)).toFixed(3)), 0.45, 1.7);
+        if (next === prev) return prev;
+        const k = next / prev;
+        setOffset((off) => ({ x: mx - (mx - off.x) * k, y: my - (my - off.y) * k }));
+        return next;
+      });
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
+  }, []);
+
+  const onCanvasPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (event.button !== 0) return;
+    const el = event.target as HTMLElement;
+    if (el.closest('button, a, input, .tcard, .shield, .searchdock, .minimap, .hint, .canvas-note, .drillbar, .rail, .dockwrap, .toasts')) {
+      return;
+    }
+    dragRef.current = { x: event.clientX, y: event.clientY, ox: offset.x, oy: offset.y };
+    event.currentTarget.setPointerCapture(event.pointerId);
+    setPanning(true);
+  };
+
+  const onCanvasPointerMove = (event: React.PointerEvent<HTMLDivElement>) => {
+    const drag = dragRef.current;
+    if (!drag) return;
+    setOffset({ x: drag.ox + event.clientX - drag.x, y: drag.oy + event.clientY - drag.y });
+  };
+
+  const endPan = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (!dragRef.current) return;
+    dragRef.current = null;
+    setPanning(false);
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    }
+  };
+
+  const viewport = useMemo(() => {
+    if (!canvasSize.w || !canvasSize.h) return { left: 0, top: 0, width: 100, height: 100 };
+    const viewW = canvasSize.w / zoom;
+    const viewH = canvasSize.h / zoom;
+    const widthPct = clamp((viewW / STAGE_WIDTH) * 100, 4, 100);
+    const heightPct = clamp((viewH / STAGE_HEIGHT) * 100, 4, 100);
+    const centerX = STAGE_WIDTH / 2 - offset.x / zoom;
+    const centerY = STAGE_HEIGHT / 2 - offset.y / zoom;
+    const leftPct = clamp(((centerX - viewW / 2) / STAGE_WIDTH) * 100, 0, 100 - widthPct);
+    const topPct = clamp(((centerY - viewH / 2) / STAGE_HEIGHT) * 100, 0, 100 - heightPct);
+    return { left: leftPct, top: topPct, width: widthPct, height: heightPct };
+  }, [canvasSize, zoom, offset]);
+
+  const onMinimapClick = (event: React.MouseEvent<HTMLDivElement>) => {
+    const rect = event.currentTarget.getBoundingClientRect();
+    const px = clamp((event.clientX - rect.left) / rect.width, 0, 1);
+    const py = clamp((event.clientY - rect.top) / rect.height, 0, 1);
+    setOffset({
+      x: -(px * STAGE_WIDTH - STAGE_WIDTH / 2) * zoom,
+      y: -(py * STAGE_HEIGHT - STAGE_HEIGHT / 2) * zoom,
+    });
+  };
+
+  /* ------------------------------- 拓扑画布模型 ------------------------------- */
+  const model: CanvasModel | null = useMemo(() => {
+    if (!workflow) return null;
+    const ctx = { task, bundle, hrEvents: workflow.hrEvents, employee: workflow.employee };
+    if (!drill) return task ? buildTaskCanvas(ctx) : null;
+    if (drill.kind === 'hr') return buildHrCanvas(ctx);
+    if (!task) return null;
+    return buildDrillCanvas(drill, ctx);
+  }, [workflow, task, bundle, drill]);
+
+  const milestones = useMemo(() => (task ? buildMilestones(task) : []), [task]);
+  const ticks = useMemo(() => {
+    const list = milestones.slice(-9).map((item) => ({ ...item, today: false }));
+    list.push({
+      key: 'today',
+      label: '今天',
+      display: dayjs().format('MM/DD'),
+      occurredAt: new Date().toISOString(),
+      actorName: null,
+      detail: '实时查看',
+      focus: 'task',
+      state: 'done' as const,
+      today: true,
+    });
+    return list;
+  }, [milestones]);
+
+  /* ------------------------------- 交互动作 ------------------------------- */
+  const selectTask = (id: number) => {
+    if (id === taskId) {
+      setTaskOpen(false);
+      return;
+    }
+    setTaskId(id);
+    setDrill(null);
+    fitFor(canvasSize, false);
+    setDetail(null);
+    setActiveCard(null);
+    setSelectedTick(null);
+    setFocusCard(null);
+    setTaskOpen(false);
+    const next = new URLSearchParams(searchParams);
+    if (targetEmployeeId) next.set('employeeId', String(targetEmployeeId));
+    next.set('requirementId', String(id));
+    setSearchParams(next, { replace: true });
+  };
+
+  const chooseEmployee = (id: number, keepTaskId?: number) => {
+    if (id === targetEmployeeId) {
+      if (keepTaskId) selectTask(keepTaskId);
+      setEmpOpen(false);
+      setEmpQuery('');
+      return;
+    }
+    setDrill(null);
+    fitFor(canvasSize, false);
+    setDetail(null);
+    setActiveCard(null);
+    setSelectedTick(null);
+    setFocusCard(null);
+    pendingTaskRef.current = keepTaskId ?? 0;
+    mountRequirementRef.current = keepTaskId ?? null;
+    setTaskId(keepTaskId ?? null);
+    setEmpOpen(false);
+    setEmpQuery('');
+    setTargetEmployeeId(id);
+    const next = new URLSearchParams();
+    next.set('employeeId', String(id));
+    if (keepTaskId) next.set('requirementId', String(keepTaskId));
+    setSearchParams(next, { replace: true });
+  };
+
+  const reload = useCallback(() => {
+    setRefreshTick((v) => v + 1);
+  }, []);
+
+  const onRefresh = () => {
+    reload();
+    toast('已从 PostgreSQL 刷新员工工作流数据');
+  };
+
+  const doDrill = (next: DrillState) => {
+    if (next.kind === 'release' && task && task.releases.length === 0) {
+      toast('暂无发布记录，无法下钻发布拓扑');
+      return;
+    }
+    if (next.kind === 'commit' && task && task.codeChanges.length === 0) {
+      toast('暂无代码提交，无法下钻提交拓扑');
+      return;
+    }
+    setDetail(null);
+    setActiveCard(null);
+    setDrill(next);
+    setSelectedTick(null);
+    setFocusCard(null);
+    fitFor(canvasSize, true);
+    toast(`已下钻：${DRILL_TITLE[next.kind]}`);
+  };
+
+  const goBack = () => {
+    setDetail(null);
+    setActiveCard(null);
+    const next = drill?.kind === 'commit' ? { kind: 'code-list' as const } : null;
+    setDrill(next);
+    fitFor(canvasSize, next != null);
+    setSelectedTick(null);
+  };
+
+  const drillDepth = drill ? (drill.kind === 'commit' ? 2 : 1) : 0;
+
+  const onTickClick = (tick: (typeof ticks)[number]) => {
+    setSelectedTick(tick.key);
+    if (drill) {
+      setDrill(null);
+      fitFor(canvasSize, false);
+    }
+    setDetail(null);
+    setActiveCard(null);
+    setFocusCard(tick.focus);
+    window.setTimeout(() => {
+      setFocusCard((current) => (current === tick.focus ? null : current));
+    }, 3600);
+    toast(
+      tick.today
+        ? `今天 ${tick.display} · 当前实时工作流`
+        : `已定位：${tick.label} · ${tick.actorName ?? '系统'} · ${dayjs(tick.occurredAt).format('MM/DD HH:mm')}`,
+    );
+  };
+
+  const onCardClick = (card: CardSpec) => {
+    setActiveCard(card.id);
+    setDetail(card.target);
+  };
+
+  const resetFilter = () => {
+    setQuery('');
+    setZoneFilter('all');
+    setFocusCard(null);
+    setSelectedTick(null);
+    toast('已重置搜索与筛选');
+  };
+
+  const closeDetail = () => {
+    setDetail(null);
+    setActiveCard(null);
+  };
+
+  /* ------------------------------- 派生展示数据 ------------------------------- */
+  const stats = useMemo(() => {
+    const people = new Set<number>();
+    let code = 0;
+    let releases = 0;
+    for (const item of tasks) {
+      item.participants.forEach((person) => people.add(person.id));
+      code += item.codeChanges.length;
+      releases += item.releases.length;
+    }
+    return { tasks: tasks.length, people: people.size, code, releases };
+  }, [tasks]);
+
+  const pendingTriage = useMemo(
+    () => reqs.filter((item) => item.status === 'TRIAGE' || item.status === 'SUBMITTED').length,
+    [reqs],
+  );
+
+  const chart = useMemo(() => {
+    const days = Array.from({ length: 10 }, (_, index) => dayjs().startOf('day').subtract(9 - index, 'day'));
+    const start = days[0];
+    const buckets = days.map((day) => ({
+      date: day.format('MM/DD'),
+      urgent: 0,
+      high: 0,
+      normal: 0,
+    }));
+    for (const req of reqs) {
+      const index = dayjs(req.createdAt).startOf('day').diff(start, 'day');
+      if (index < 0 || index > 9) continue;
+      if (req.priority === 'URGENT') buckets[index].urgent += 1;
+      else if (req.priority === 'HIGH') buckets[index].high += 1;
+      else buckets[index].normal += 1;
+    }
+    const totals = buckets.reduce(
+      (acc, bucket) => {
+        acc.urgent += bucket.urgent;
+        acc.high += bucket.high;
+        acc.normal += bucket.normal;
+        return acc;
+      },
+      { urgent: 0, high: 0, normal: 0 },
+    );
+    const maxDay = Math.max(1, ...buckets.map((bucket) => bucket.urgent + bucket.high + bucket.normal));
+    const step = Math.max(1, Math.ceil(maxDay / 4));
+    const maxY = step * 4;
+    const lastActive = buckets.reduce((last, bucket, index) => (bucket.urgent + bucket.high + bucket.normal > 0 ? index : last), -1);
+    return { buckets, totals, step, maxY, lastActive, yTicks: [maxY, maxY - step, maxY - step * 2, maxY - step * 3, 0] };
+  }, [reqs]);
+
+  const activeBar = hoverBar ?? (chart.lastActive >= 0 ? chart.lastActive : 9);
+  const activeBucket = chart.buckets[clamp(activeBar, 0, 9)];
+  const activeTotal = activeBucket.urgent + activeBucket.high + activeBucket.normal;
+
+  const project = task ? projects.find((item) => item.id === task.projectId) : undefined;
+  const role = project?.myRole ?? null;
+  const canRegisterCode = isAdmin || role === 'PROJECT_ADMIN' || role === 'PROJECT_MANAGER' || role === 'EXECUTOR';
+  const canRegisterRelease = isAdmin || role === 'PROJECT_ADMIN' || role === 'PROJECT_MANAGER';
+
+  const dimCard = (card: CardSpec) => {
+    if (zoneFilter !== 'all' && card.zone !== zoneFilter) return true;
+    const text = query.trim().toLowerCase();
+    if (!text) return false;
+    return !`${card.title} ${card.sub} ${card.tip ?? ''}`.toLowerCase().includes(text);
+  };
+
+  const drillCrumb = (() => {
+    if (!drill || !workflow) return null;
+    const empName = workflow.employee.name;
+    const taskCrumb = task ? `#${task.id} ${task.title}` : '';
+    if (drill.kind === 'hr') {
+      return (
+        <>
+          <button type="button" onClick={() => navigate('/topology')} style={{ cursor: 'pointer' }}>
+            {empName} · 员工工作流
+          </button>
+          <span className="sep">/</span>
+          <b>HR 流程拓扑</b>
+        </>
+      );
+    }
+    if (drill.kind === 'code-list') {
+      return (
+        <>
+          <span>{empName} · 员工工作流</span>
+          <span className="sep">/</span>
+          <span>{taskCrumb}</span>
+          <span className="sep">/</span>
+          <b>代码变更</b>
+        </>
+      );
+    }
+    if (drill.kind === 'commit') {
+      const change = task?.codeChanges.find((item) => item.id === drill.changeId) ?? task?.codeChanges[0];
+      return (
+        <>
+          <span>{empName} · 员工工作流</span>
+          <span className="sep">/</span>
+          <button
+            type="button"
+            onClick={() => { setDrill({ kind: 'code-list' }); setDetail(null); }}
+            style={{ cursor: 'pointer' }}
+          >
+            代码变更
+          </button>
+          <span className="sep">/</span>
+          <b>{(change?.commitSha ?? '').slice(0, 8)}</b>
+        </>
+      );
+    }
+    if (drill.kind === 'test') {
+      return (
+        <>
+          <span>{empName} · 员工工作流</span>
+          <span className="sep">/</span>
+          <span>{taskCrumb}</span>
+          <span className="sep">/</span>
+          <b>测试验收</b>
+        </>
+      );
+    }
+    const release = task?.releases.find((item) => item.id === drill.releaseId) ?? task?.releases[0];
+    return (
+      <>
+        <span>{empName} · 员工工作流</span>
+        <span className="sep">/</span>
+        <span>{taskCrumb}</span>
+        <span className="sep">/</span>
+        <b>发布 {release?.releaseTag ?? ''}</b>
+      </>
+    );
+  })();
+
+  /* ------------------------------- 渲染 ------------------------------- */
+  const rootClass = ['topology-page', paused ? 'paused' : '', detail ? 'drawer-open' : ''].filter(Boolean).join(' ');
+
+  return (
+    <div className={rootClass}>
+      <div className="shell">
+        <header className="topbar">
+          <div className="brand">
+            <div className="mk">
+              <svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true">
+                <defs>
+                  <linearGradient id="lg-mark-wf" x1="0" y1="0" x2="30" y2="30">
+                    <stop stopColor="#4b83ff" />
+                    <stop offset="1" stopColor="#1d55c4" />
+                  </linearGradient>
+                </defs>
+                <rect x="1" y="1" width="28" height="28" rx="9" fill="url(#lg-mark-wf)" />
+                <path d="M9 9.5h5v5H9zM16 9.5h5v5h-5zM9 16.5h5v5H9zM16 16.5h5v5h-5z" fill="#fff" opacity=".94" />
+              </svg>
+            </div>
+            <div>
+              <div className="t">企业管理平台</div>
+              <div className="s">
+                Enterprise Workspace <i></i> 员工工作流拓扑
+              </div>
+            </div>
+          </div>
+
+          {isAdmin ? (
+            <div className="empwrap">
+              <button
+                type="button"
+                className={`hchip${empOpen ? ' on' : ''}`}
+                title="切换要查看的员工"
+                aria-expanded={empOpen}
+                onClick={() => {
+                  setEmpOpen((open) => !open);
+                  setTaskOpen(false);
+                }}
+              >
+                <span className="topology-icon"><ApartmentOutlined /></span>
+                <span className="stack">
+                  <span className="lab">查看员工</span>
+                  <span className="val">
+                    {workflow ? `${workflow.employee.name} · ${workflow.employee.employeeNo}` : '加载中…'}
+                  </span>
+                </span>
+                <span className="chev">▾</span>
+              </button>
+              {empOpen && (
+                <div className="emp-pop" role="dialog" aria-label="选择员工">
+                  <div className="emp-search">
+                    <SearchOutlined />
+                    <input
+                      autoFocus
+                      value={empQuery}
+                      placeholder="搜索姓名、工号或岗位…"
+                      aria-label="搜索员工"
+                      onChange={(event) => setEmpQuery(event.target.value)}
+                    />
+                  </div>
+                  <div className="emp-list">
+                    {empList.length === 0 && <div className="emp-empty">{empQuery ? '没有匹配的员工' : '加载中…'}</div>}
+                    {empList.map((emp) => (
+                      <button
+                        type="button"
+                        key={emp.id}
+                        className={`emp-item${emp.id === targetEmployeeId ? ' on' : ''}`}
+                        onClick={() => chooseEmployee(emp.id)}
+                      >
+                        <span className="av">{emp.name.slice(0, 1)}</span>
+                        <span className="info">
+                          <span className="nm">
+                            {emp.name} <small>{emp.employeeNo}</small>
+                          </span>
+                          <span className="sub">
+                            {emp.title ?? '员工'} · {emp.departmentName ?? '未分配部门'}
+                          </span>
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          ) : (
+            <div className="hchip static" title="当前登录员工的工作流">
+              <span className="topology-icon"><ApartmentOutlined /></span>
+              <span className="stack">
+                <span className="lab">当前员工</span>
+                <span className="val">
+                  {workflow ? `${workflow.employee.name} · ${workflow.employee.employeeNo}` : `${currentUser.name} · ${currentUser.employeeNo}`}
+                </span>
+              </span>
+            </div>
+          )}
+
+          <span className="hchip static" title="后端实时连接 WSL Ubuntu 的 PostgreSQL 主库">
+            <span className="sdot" />
+            <span className="stack">
+              <span className="lab">数据源</span>
+              <span className="val">PostgreSQL · 实时</span>
+            </span>
+          </span>
+
+          <div className="hstats">
+            <div className="s">关联任务 <b>{stats.tasks}</b></div>
+            <div className="s">参与人 <b>{stats.people}</b></div>
+            <div className="s">代码变更 <b>{stats.code}</b></div>
+            <div className="s">已发布 <b>{stats.releases}</b></div>
+          </div>
+
+          <div className="spacer" />
+          <button type="button" className="ibtn" title="搜索拓扑节点" aria-label="搜索" onClick={() => searchRef.current?.focus()}>
+            <SearchOutlined />
+          </button>
+          <button
+            type="button"
+            className="ibtn"
+            id="btnBell"
+            title={unread > 0 ? `通知（${unread} 条未读）` : '通知'}
+            aria-label="通知"
+            onClick={() => navigate('/overview')}
+          >
+            <BellOutlined />
+          </button>
+          <button type="button" className="blackbtn" onClick={() => navigate('/requirements')}>
+            <PlusOutlined /> 新建需求
+          </button>
+          <div className="avatar" title={`${currentUser.name} · 返回平台总览`} onClick={() => navigate('/overview')}>
+            {currentUser.name.slice(0, 1)}
+          </div>
+        </header>
+
+        <div className="timeline" aria-label="交付时间轴">
+          <div className="zoomctl">
+            <button type="button" aria-label="缩小画布" onClick={() => zoomBy(0.9)}>−</button>
+            <span style={{ fontSize: 10, width: 36, textAlign: 'center', color: 'var(--ink2)' }}>{Math.round(zoom * 100)}%</span>
+            <button type="button" aria-label="放大画布" onClick={() => zoomBy(1.1)}>+</button>
+          </div>
+          <div className="ticks" style={{ justifyContent: 'space-between' }}>
+            {ticks.map((tick) => {
+              const dotColor = tick.state === 'rework'
+                ? '#f5a13d'
+                : tick.focus === 'test' || tick.focus === 'release' || tick.focus === 'feedback'
+                  ? '#22c07a'
+                  : tick.today
+                    ? '#2f6fed'
+                    : tick.focus === 'code'
+                      ? '#2f6fed'
+                      : '#5f8fe8';
+              const tickTitle = tick.today
+                ? `今天 ${tick.display} · 实时查看当前工作流`
+                : `${tick.label} · ${tick.actorName ?? '系统'} · ${dayjs(tick.occurredAt).format('YYYY-MM-DD HH:mm')}${tick.detail ? ` · ${tick.detail}` : ''}`;
+              return (
+                <button
+                  type="button"
+                  key={tick.key}
+                  className={`tick${tick.today ? ' now' : ''}${selectedTick === tick.key ? ' sel' : ''}`}
+                  style={{ ['--tickw' as string]: '86px' }}
+                  title={tickTitle}
+                  onClick={() => onTickClick(tick)}
+                >
+                  {tick.today && <span className="nowbadge">今天</span>}
+                  <span className="dot" style={{ background: dotColor }} />
+                  <span className="t">{tick.display}</span>
+                </button>
+              );
+            })}
+          </div>
+          <div className="viewctl">
+            <button
+              type="button"
+              className={`ibtn${paused ? ' on' : ''}`}
+              title={paused ? '继续动效' : '暂停动效'}
+              aria-label={paused ? '继续动效' : '暂停动效'}
+              onClick={() => setPaused((value) => !value)}
+            >
+              {paused ? <PlayCircleOutlined /> : <PauseCircleOutlined />}
+            </button>
+            <button
+              type="button"
+              className="ibtn"
+              title="适配画布"
+              aria-label="适配画布"
+              onClick={() => { fitFor(canvasSize, !!drill); toast('画布已适配视口'); }}
+            >
+              <FullscreenOutlined />
+            </button>
+            <button type="button" className="ibtn" title="刷新数据" aria-label="刷新数据" onClick={onRefresh}>
+              <ReloadOutlined />
+            </button>
+          </div>
+        </div>
+
+        <div className="bodyrow">
+          <div className="workspace">
+            <section
+              className={`canvas${panning ? ' panning' : ''}`}
+              ref={canvasRef}
+              aria-label="员工工作流拓扑画布"
+              onPointerDown={onCanvasPointerDown}
+              onPointerMove={onCanvasPointerMove}
+              onPointerUp={endPan}
+              onPointerCancel={endPan}
+            >
+              <aside className="rail" aria-label="主导航">
+                <button type="button" className="rbtn active" title="工作流拓扑（当前页）" aria-label="工作流拓扑">
+                  <span className="topology-icon"><AppstoreOutlined /></span>
+                </button>
+                <button type="button" className="rbtn" title="需求收件箱" aria-label="需求收件箱" onClick={() => navigate('/requirements')}>
+                  {pendingTriage > 0 && <span className="dot" />}
+                  <span className="topology-icon"><InboxOutlined /></span>
+                </button>
+                <button type="button" className="rbtn" title="项目与任务" aria-label="项目与任务" onClick={() => navigate('/projects')}>
+                  <span className="topology-icon"><ProjectOutlined /></span>
+                </button>
+                <button type="button" className="rbtn" title="成员与权限" aria-label="成员与权限" onClick={() => navigate('/org')}>
+                  <span className="topology-icon"><TeamOutlined /></span>
+                </button>
+                <button type="button" className="rbtn" title="审计与监控" aria-label="审计与监控" onClick={() => navigate('/audit')}>
+                  <span className="topology-icon"><LineChartOutlined /></span>
+                </button>
+              </aside>
+
+              <div className="searchdock" onClick={(event) => event.stopPropagation()}>
+                <div className="searchbar">
+                  <span className="topology-icon"><SearchOutlined /></span>
+                  <input
+                    id="canvasSearch"
+                    ref={searchRef}
+                    type="search"
+                    value={query}
+                    placeholder="搜索任务、成员、提交或 HR 流程…"
+                    autoComplete="off"
+                    aria-label="搜索拓扑节点"
+                    onChange={(event) => setQuery(event.target.value)}
+                  />
+                  <span className="editpill">实时</span>
+                </div>
+                <div className="chiprow" id="filterChips">
+                  {ZONES.map((zone) => (
+                    <button
+                      type="button"
+                      key={zone.key}
+                      className={`chip${zoneFilter === zone.key ? ' on' : ''}`}
+                      onClick={() => setZoneFilter(zone.key)}
+                    >
+                      {zone.key === 'all' ? `全部 ${model?.cards.length ?? 0}` : zone.label}
+                    </button>
+                  ))}
+                  <div className="taskchip">
+                    <button
+                      type="button"
+                      className={`chip${taskOpen ? ' on' : ''}`}
+                      disabled={tasks.length === 0}
+                      title="切换当前员工手上的任务"
+                      onClick={() => setTaskOpen((open) => !open)}
+                    >
+                      任务 <b>{tasks.length}</b> <span className="chev">▾</span>
+                    </button>
+                    {taskOpen && (
+                      <div className="task-pop" role="listbox" aria-label="切换任务">
+                        {tasks.length === 0 && <div className="emp-empty">该员工暂无关联任务</div>}
+                        {tasks.map((item) => (
+                          <button
+                            type="button"
+                            key={item.id}
+                            role="option"
+                            aria-selected={item.id === taskId}
+                            className={`task-opt${item.id === taskId ? ' on' : ''}`}
+                            onClick={() => selectTask(item.id)}
+                          >
+                            <span className="tl">
+                              <span>#{item.id} {item.title}</span>
+                              <small>{item.projectName ?? ''}</small>
+                              <i className={`st ${pillClass(item.status)}`}>{statusLabel(item.status)}</i>
+                            </span>
+                            <span className="ts2">
+                              {statusLabel(item.status)} · 代码 {item.codeChanges.length} · 发布 {item.releases.length} · 参与 {item.participants.length} 人
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                  <button type="button" className="chip reset" onClick={resetFilter}>
+                    重置
+                  </button>
+                </div>
+              </div>
+
+              {drill && drillCrumb && (
+                <div className="drillbar" onClick={(event) => event.stopPropagation()}>
+                  <button type="button" className="back" onClick={goBack}>
+                    <span className="topology-icon"><LeftOutlined /></span>
+                    {drill.kind === 'commit' ? '返回代码变更' : '返回任务拓扑'}
+                  </button>
+                  <span className="crumb">{drillCrumb}</span>
+                  <span className="lv">第 {drillDepth} 级下钻</span>
+                </div>
+              )}
+
+              <div
+                className="stage"
+                style={{ transform: `translate(${offset.x}px, ${offset.y + (drill ? DRILL_SHIFT : 0)}px) scale(${zoom})`, visibility: model ? 'visible' : 'hidden' }}
+              >
+                {model && (
+                  <>
+                    {model.regions.map((region) => (
+                      <div
+                        className="region"
+                        data-zone={region.zone}
+                        key={region.zone}
+                        style={{ left: region.left, top: region.top, width: region.width, height: region.height }}
+                      >
+                        <span className="rtab">{region.tab}</span>
+                        <span className="rname">{region.name}</span>
+                        <span className="rsub">{region.sub}</span>
+                      </div>
+                    ))}
+
+                    {model.cards.map((card) => {
+                      const dim = dimCard(card);
+                      const classes = [
+                        'tcard',
+                        card.className ?? '',
+                        card.tone ?? '',
+                        card.drill ? 'has-drill' : '',
+                        dim ? 'dim' : '',
+                        focusCard === card.id ? 'hl' : '',
+                        activeCard === card.id ? 'sel' : '',
+                      ].filter(Boolean).join(' ');
+                      return (
+                        <div
+                          key={card.id}
+                          role="button"
+                          tabIndex={0}
+                          data-card={card.id}
+                          data-zone={card.zone}
+                          aria-label={`${card.title}，${card.sub}`}
+                          title={card.tip ?? `${card.title} · ${card.sub}`}
+                          className={classes}
+                          style={card.style}
+                          onClick={() => onCardClick(card)}
+                          onKeyDown={(event) => {
+                            if (event.key === 'Enter' || event.key === ' ') {
+                              event.preventDefault();
+                              onCardClick(card);
+                            }
+                          }}
+                        >
+                          <span className="plus">
+                            <span className="topology-icon">{card.icon}</span>
+                          </span>
+                          <div className="body">
+                            <div className="tt">{card.title}</div>
+                            <div className="ts">{card.sub}</div>
+                            {card.metric && (
+                              <div className="kbps">
+                                {card.metric.value}
+                                {card.metric.unit ? <> <span>{card.metric.unit}</span></> : null}
+                              </div>
+                            )}
+                            {card.tags && card.tags.length > 0 && (
+                              <div className="tags">
+                                {card.tags.map((tag) => <i key={tag}>{tag}</i>)}
+                              </div>
+                            )}
+                          </div>
+                          {card.drill && (
+                            <button
+                              type="button"
+                              className="mini"
+                              title="下钻到下一级拓扑"
+                              onClick={(event) => {
+                                event.stopPropagation();
+                                doDrill(card.drill!);
+                              }}
+                            >
+                              下钻 <span className="topology-icon"><RightOutlined /></span>
+                            </button>
+                          )}
+                        </div>
+                      );
+                    })}
+
+                    <svg className="wires" viewBox="0 0 1300 560" aria-hidden="true">
+                      {model.wires.map((wire, index) => (
+                        <path key={index} className={`wire${wire.blue ? ' blue' : ''}${wire.thin ? ' thin' : ''}`} d={wire.d} />
+                      ))}
+                      {model.labels.map((label) => (
+                        <text key={label.text} className={`wlabel${label.blue ? ' b' : ''}`} x={label.x} y={label.y}>
+                          {label.text}
+                        </text>
+                      ))}
+                      {model.dots.map((path, index) => (
+                        <circle key={path} className="wdot" r="2.6" fill={index === 0 ? '#2f6fed' : '#5f8fe8'}>
+                          <animateMotion dur={index === 0 ? '3.6s' : '4.4s'} repeatCount="indefinite" path={path} />
+                        </circle>
+                      ))}
+                    </svg>
+
+                    {model.shield && (
+                      <button
+                        type="button"
+                        className="shield"
+                        data-card="shield"
+                        style={{ left: model.shield.left, top: model.shield.top }}
+                        aria-label={model.shield.label}
+                        title={model.shield.label}
+                        onClick={() => {
+                          setActiveCard('shield');
+                          setDetail(model.shield!.target);
+                        }}
+                      >
+                        <span className="glow" />
+                        <span className="topology-icon">{model.shield.icon}</span>
+                      </button>
+                    )}
+                  </>
+                )}
+              </div>
+
+              {loading && (
+                <div className="stage-loading" aria-live="polite">
+                  <span className="spin" />
+                  正在从 PostgreSQL 读取员工工作流…
+                </div>
+              )}
+
+              {!loading && workflow && !model && (
+                <div className="stage-loading">
+                  <ApartmentOutlined style={{ fontSize: 28, color: '#9db8cf' }} />
+                  <div>{workflow.employee.name} 暂未参与任何任务</div>
+                  <button type="button" className="mini-btn" onClick={() => doDrill({ kind: 'hr' })}>
+                    查看 HR 流程拓扑
+                  </button>
+                </div>
+              )}
+
+              <div className="minimap" onClick={(event) => event.stopPropagation()}>
+                <div className="mm" title="点击定位视口" onClick={onMinimapClick}>
+                  {(model?.regions ?? []).map((region) => (
+                    <i
+                      key={region.zone}
+                      style={{
+                        left: `${(region.left / STAGE_WIDTH) * 100}%`,
+                        top: `${(region.top / STAGE_HEIGHT) * 100}%`,
+                        width: `${(region.width / STAGE_WIDTH) * 100}%`,
+                        height: `${(region.height / STAGE_HEIGHT) * 100}%`,
+                      }}
+                    />
+                  ))}
+                  <span
+                    className="vp"
+                    style={{ left: `${viewport.left}%`, top: `${viewport.top}%`, width: `${viewport.width}%`, height: `${viewport.height}%` }}
+                  />
+                </div>
+                <div className="zrow">
+                  <button type="button" aria-label="缩小" onClick={() => zoomBy(0.9)}>−</button>
+                  <span>{Math.round(zoom * 100)}%</span>
+                  <button type="button" aria-label="放大" onClick={() => zoomBy(1.1)}>+</button>
+                </div>
+              </div>
+
+              {!drill && (
+                <div className="hint">拖拽平移 · 滚轮缩放 · 点击节点查看详情 · 点「下钻」看更细一级</div>
+              )}
+              <div className="canvas-note">
+                <i />
+                <span>实时同步 · {syncAt ? dayjs(syncAt).format('HH:mm:ss') : '刚刚'}</span>
+              </div>
+            </section>
+
+            <div className={`dockwrap${dockCollapsed ? ' collapsed' : ''}`}>
+              <button
+                type="button"
+                className="dock-handle"
+                aria-label={dockCollapsed ? '展开底部面板' : '收起底部面板'}
+                onClick={() => setDockCollapsed((value) => !value)}
+              >
+                <svg className="notch" viewBox="0 0 132 20" aria-hidden="true">
+                  <path className="notch-fill" d="M0 0 C10 1 14 20 36 20 L96 20 C118 20 122 1 132 0 Z" />
+                </svg>
+                <span className="chev"><DownOutlined /></span>
+              </button>
+              <div className="dock">
+                <section className="panel dockcard" aria-label="需求吞吐与交付概览">
+                  <div className="half chartcard" aria-label="需求吞吐">
+                    <div className="panel-head">
+                      <div className="ttl">
+                        <span className="topology-icon"><LineChartOutlined /></span>
+                        需求吞吐
+                        <span className="meta">近 10 天 · 按创建日期 · 实时</span>
+                      </div>
+                      <div className="tools">
+                        <button type="button" title="刷新图表" onClick={onRefresh}><ReloadOutlined /></button>
+                        <button type="button" title="图表说明" onClick={() => toast('按近 10 天创建的需求统计，颜色区分紧急 / 高优 / 常规')}>
+                          <EllipsisOutlined />
+                        </button>
+                      </div>
+                    </div>
+                    <div className="chartbody">
+                      <div className="cstats">
+                        <span className="cs"><i style={{ background: '#ec5a8a' }} />紧急 <b>{chart.totals.urgent}</b></span>
+                        <span className="cs"><i style={{ background: '#f5a13d' }} />高优 <b>{chart.totals.high}</b></span>
+                        <span className="cs"><i style={{ background: '#2f7fe0' }} />常规 <b>{chart.totals.normal}</b></span>
+                        <span className="cs" style={{ marginLeft: 'auto' }}>合计 <b>{chart.totals.urgent + chart.totals.high + chart.totals.normal}</b></span>
+                      </div>
+                      <div className="cchart">
+                        <div className="yaxis">
+                          {chart.yTicks.map((value) => <span key={value}>{value}</span>)}
+                        </div>
+                        <div className="plot">
+                          <div className="glines"><i /><i /><i /><i /><i /></div>
+                          <div className="bars" onMouseLeave={() => setHoverBar(null)}>
+                            {chart.buckets.map((bucket, index) => (
+                              <div
+                                className="cb"
+                                key={bucket.date}
+                                title={`${bucket.date} · 新增 ${bucket.urgent + bucket.high + bucket.normal}`}
+                                onMouseEnter={() => setHoverBar(index)}
+                              >
+                                <div className="sg h" style={{ height: `${(bucket.urgent / chart.maxY) * 100}%` }} />
+                                <div className="sg m" style={{ height: `${(bucket.high / chart.maxY) * 100}%` }} />
+                                <div className="sg l" style={{ height: `${(bucket.normal / chart.maxY) * 100}%` }} />
+                              </div>
+                            ))}
+                          </div>
+                          <div
+                            className="ctip"
+                            style={{ left: `${clamp((activeBar + 0.5) * 10 - 11, 2, 74)}%` }}
+                          >
+                            <div className="w">
+                              <LineChartOutlined />
+                              <span>{activeBucket.date} · 新增需求</span>
+                            </div>
+                            <div className="big">{chartLoading ? '—' : activeTotal}</div>
+                            <div className="sm">
+                              紧急 {activeBucket.urgent} · 高优 {activeBucket.high} · 常规 {activeBucket.normal}
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                      <div className="xaxis">
+                        {chart.buckets.map((bucket) => <span key={bucket.date}>{bucket.date}</span>)}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="half tablecard" aria-label="交付概览">
+                    <div className="panel-head">
+                      <div className="ttl">
+                        <span className="topology-icon"><DatabaseOutlined /></span>
+                        交付概览
+                        <span className="meta">{tasks.length} 个关联任务 · 实时</span>
+                      </div>
+                      <div className="tools">
+                        <button type="button" title="刷新" onClick={onRefresh}><ReloadOutlined /></button>
+                        <button type="button" title="展开" onClick={() => toast(`当前展示 ${workflow?.employee.name ?? ''} 的全部 ${tasks.length} 个关联任务`)}>
+                          <ExpandOutlined />
+                        </button>
+                      </div>
+                    </div>
+                    <div className="tablescroll">
+                      <table className="svc">
+                        <thead>
+                          <tr>
+                            <th style={{ width: 24 }} />
+                            <th>任务</th>
+                            <th>状态</th>
+                            <th style={{ textAlign: 'right' }}>参与</th>
+                            <th>变更</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {tasks.length === 0 && (
+                            <tr>
+                              <td colSpan={5} style={{ textAlign: 'center', color: 'var(--ink3)', padding: '18px 0' }}>
+                                暂无关联任务
+                              </td>
+                            </tr>
+                          )}
+                          {tasks.map((item) => (
+                            <tr
+                              key={item.id}
+                              data-task={item.id}
+                              className={item.id === taskId ? 'on' : ''}
+                              title={`查看 #${item.id} ${item.title} 的拓扑`}
+                              onClick={() => selectTask(item.id)}
+                            >
+                              <td>
+                                <span className="ck" style={{ background: item.id === taskId ? '#2f6fed' : '#d7e3ef' }}>
+                                  <CheckOutlined />
+                                </span>
+                              </td>
+                              <td>
+                                <div className="nm">{item.title}</div>
+                                <div className="ep" style={{ marginTop: 2 }}>
+                                  #{item.id} · {item.projectName ?? '未归属'} · {item.assignee?.name ?? '待分派'}
+                                </div>
+                              </td>
+                              <td><span className={`pill ${pillClass(item.status)}`}>{statusLabel(item.status)}</span></td>
+                              <td style={{ textAlign: 'right' }}>{item.participants.length} 人</td>
+                              <td>{item.codeChanges.length} 次</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                </section>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div className={`overlay${detail ? ' open' : ''}`} onClick={closeDetail} />
+      <WorkflowNodeDrawer
+        target={detail}
+        ctx={{
+          employee: workflow?.employee ?? {
+            id: currentUser.employeeId,
+            employeeNo: currentUser.employeeNo,
+            name: currentUser.name,
+            title: currentUser.title,
+            department: currentUser.departmentName,
+            status: 'ACTIVE',
+          },
+          workflow,
+          task,
+          bundle,
+          projects,
+          admin: isAdmin,
+          canRegisterCode,
+          canRegisterRelease,
+        }}
+        onClose={closeDetail}
+        onTarget={(next) => {
+          setDetail(next);
+          setActiveCard(null);
+        }}
+        onDrill={doDrill}
+        onOpenEmployee={chooseEmployee}
+        onSaved={() => {
+          setRefreshTick((value) => value + 1);
+        }}
+        toast={toast}
+      />
+
+      <div className="toasts" aria-live="polite">
+        {toasts.map((item) => (
+          <div className="toast" key={item.id}>
+            <span className="ti"><CheckOutlined /></span>
+            {item.text}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}

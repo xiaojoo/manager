@@ -12,6 +12,7 @@ import {
   Typography,
 } from 'antd';
 import { ReloadOutlined } from '@ant-design/icons';
+import { useSearchParams } from 'react-router-dom';
 import { auditApi, type AuditQuery } from '../api/endpoints';
 import { describeError } from '../api/http';
 import type { AuditLogResponse, OutboxEventResponse, OutboxStatus } from '../api/types';
@@ -32,6 +33,8 @@ const ACTION_OPTIONS = [
   'CHECKLIST_UPDATED',
   'ACCEPTANCE_RECORDED',
   'FEEDBACK_SUBMITTED',
+  'CODE_CHANGE_REGISTERED',
+  'RELEASE_REGISTERED',
   'PROJECT_CREATED',
   'PROJECT_UPDATED',
   'PROJECT_MEMBER_ADDED',
@@ -64,6 +67,8 @@ export default function AuditPage() {
   const isPlatformAdmin = me?.platformRoles?.includes('PLATFORM_ADMIN') ?? false;
 
   const [tab, setTab] = useState('audit');
+  const [searchParams, setSearchParams] = useSearchParams();
+  const resourceId = Number(searchParams.get('resourceId')) || undefined;
 
   // 审计日志
   const [logs, setLogs] = useState<AuditLogResponse[]>([]);
@@ -71,7 +76,7 @@ export default function AuditPage() {
   const [logPage, setLogPage] = useState(0);
   const [logSize, setLogSize] = useState(15);
   const [actionFilter, setActionFilter] = useState<string | undefined>();
-  const [resourceFilter, setResourceFilter] = useState<string | undefined>();
+  const [resourceFilter, setResourceFilter] = useState(searchParams.get('resourceType') || undefined);
   const [logLoading, setLogLoading] = useState(false);
   const [logError, setLogError] = useState<string | null>(null);
 
@@ -92,6 +97,7 @@ export default function AuditPage() {
       const query: AuditQuery = {
         action: actionFilter,
         resourceType: resourceFilter,
+        resourceId,
         page: logPage,
         size: logSize,
       };
@@ -103,7 +109,7 @@ export default function AuditPage() {
     } finally {
       setLogLoading(false);
     }
-  }, [isGovernanceAdmin, actionFilter, resourceFilter, logPage, logSize]);
+  }, [isGovernanceAdmin, actionFilter, resourceFilter, resourceId, logPage, logSize]);
 
   const loadEvents = useCallback(async () => {
     if (!isPlatformAdmin) return;
@@ -167,6 +173,7 @@ export default function AuditPage() {
           value={resourceFilter}
           onChange={(value) => {
             setResourceFilter(value);
+            setSearchParams({}, { replace: true });
             setLogPage(0);
           }}
           options={[
@@ -177,6 +184,14 @@ export default function AuditPage() {
             { value: 'DEPARTMENT', label: '部门 DEPARTMENT' },
           ]}
         />
+        {resourceId && (
+          <Tag closable onClose={() => {
+            setSearchParams({}, { replace: true });
+            setLogPage(0);
+          }}>
+            资源 #{resourceId}
+          </Tag>
+        )}
         <div className="spacer" />
         <Button icon={<ReloadOutlined />} onClick={() => void loadLogs()} />
       </div>

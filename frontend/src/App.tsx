@@ -7,6 +7,7 @@ import OrgPage from './pages/OrgPage';
 import OverviewPage from './pages/OverviewPage';
 import ProjectsPage from './pages/ProjectsPage';
 import RequirementsPage from './pages/RequirementsPage';
+import EmployeeWorkflowTopologyPage from './pages/EmployeeWorkflowTopologyPage';
 
 export default function App() {
   const { loading, error, me, refresh } = useAuth();
@@ -34,6 +35,7 @@ export default function App() {
 
   return (
     <Routes>
+      <Route path="/topology" element={<EmployeeWorkflowTopologyPage key={me.employeeId} />} />
       <Route element={<AppLayout />}>
         <Route index element={<Navigate to="/overview" replace />} />
         <Route path="/overview" element={<OverviewPage />} />

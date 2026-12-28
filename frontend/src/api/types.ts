@@ -352,3 +352,109 @@ export interface DashboardOverviewResponse {
   projects: ProjectOverview[];
   workload: WorkloadItem[];
 }
+
+export interface EmployeeWorkflowTopologyResponse {
+  generatedAt: string;
+  employee: {
+    id: number;
+    employeeNo: string;
+    name: string;
+    title: string | null;
+    department: string | null;
+    status: EmployeeStatus;
+  };
+  tasks: WorkflowTaskNode[];
+  hrEvents: HrWorkflowEventNode[];
+}
+
+export interface WorkflowPersonNode {
+  id: number;
+  employeeNo: string | null;
+  name: string;
+  title: string | null;
+  role: string;
+}
+
+export interface WorkflowStageNode {
+  key: string;
+  recordId: number | null;
+  label: string;
+  state: 'done' | 'pending' | 'rework';
+  actorName: string | null;
+  occurredAt: string | null;
+  detail: string | null;
+}
+
+export interface CodeFileNode {
+  path: string;
+  insertedLines: number;
+  deletedLines: number;
+}
+
+export interface CodeChangePayload {
+  commitSha: string;
+  branchName: string;
+  title: string;
+  summary: string | null;
+  status: 'IN_PROGRESS' | 'READY' | 'REVIEW' | 'MERGED';
+  files: CodeFileNode[];
+  patch?: string;
+  occurredAt?: string;
+}
+
+export interface CodeChangeNode extends Omit<CodeChangePayload, 'status' | 'patch'> {
+  id: number;
+  hasPatch: boolean;
+  changedFiles: number;
+  insertedLines: number;
+  deletedLines: number;
+  status: string;
+  authorName: string;
+  occurredAt: string;
+}
+
+export interface ReleasePayload {
+  codeChangeId: number | null;
+  releaseTag: string;
+  environment: string;
+  notes: string | null;
+  releasedAt?: string;
+}
+
+export interface ReleaseNode extends ReleasePayload {
+  id: number;
+  publisherName: string;
+  releasedAt: string;
+}
+
+export interface WorkflowTaskNode {
+  id: number;
+  projectId: number;
+  projectCode: string | null;
+  projectName: string | null;
+  title: string;
+  status: RequirementStatus;
+  priority: RequirementPriority;
+  spentHours: number;
+  createdAt: string;
+  completedAt: string | null;
+  requester: WorkflowPersonNode | null;
+  businessOwner: WorkflowPersonNode | null;
+  assignee: WorkflowPersonNode | null;
+  tester: WorkflowPersonNode | null;
+  participants: WorkflowPersonNode[];
+  stages: WorkflowStageNode[];
+  codeChanges: CodeChangeNode[];
+  releases: ReleaseNode[];
+}
+
+export interface HrWorkflowEventNode {
+  id: number;
+  source: 'DIRECTORY' | 'HR';
+  eventType: string;
+  title: string;
+  detail: string | null;
+  status: string;
+  actorName: string | null;
+  occurredAt: string;
+}
