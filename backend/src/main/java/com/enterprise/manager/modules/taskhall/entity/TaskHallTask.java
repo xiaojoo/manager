@@ -55,6 +55,9 @@ public class TaskHallTask extends BaseEntity {
     @Column(name = "issuer_name", nullable = false, length = 64)
     private String issuerName;
 
+    @Column(name = "issuer_id")
+    private Long issuerId;
+
     @Column(name = "claimer_id")
     private Long claimerId;
 
@@ -73,6 +76,14 @@ public class TaskHallTask extends BaseEntity {
     public TaskHallTask(String title, String summary, String description, String requirements, TaskCategory category,
                         TaskRarity rarity, int rewardPoints, String rewardTitle, LocalDate deadline, TaskStatus status,
                         String issuerName, Long claimerId, String claimerName, Instant claimedAt, Instant completedAt) {
+        this(title, summary, description, requirements, category, rarity, rewardPoints, rewardTitle, deadline, status,
+                issuerName, claimerId, claimerName, claimedAt, completedAt, null);
+    }
+
+    public TaskHallTask(String title, String summary, String description, String requirements, TaskCategory category,
+                        TaskRarity rarity, int rewardPoints, String rewardTitle, LocalDate deadline, TaskStatus status,
+                        String issuerName, Long claimerId, String claimerName, Instant claimedAt, Instant completedAt,
+                        Long issuerId) {
         this.title = title;
         this.summary = summary;
         this.description = description;
@@ -88,6 +99,7 @@ public class TaskHallTask extends BaseEntity {
         this.claimerName = claimerName;
         this.claimedAt = claimedAt;
         this.completedAt = completedAt;
+        this.issuerId = issuerId;
     }
 
     public String getTitle() {
@@ -132,6 +144,10 @@ public class TaskHallTask extends BaseEntity {
 
     public String getIssuerName() {
         return issuerName;
+    }
+
+    public Long getIssuerId() {
+        return issuerId;
     }
 
     public Long getClaimerId() {

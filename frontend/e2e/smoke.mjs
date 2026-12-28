@@ -1045,6 +1045,46 @@ async function main() {
     ok('任务大厅卡片、详情接榜、我的接榜筛选与天骄榜正常');
   });
 
+  await step('张伟：任务大厅发榜并校验不能接自己的悬赏', async () => {
+    await page.goto(`${BASE}/task-hall`, { waitUntil: 'networkidle' });
+    await page.locator('.hall-card:not(.hall-card-skeleton)').first().waitFor({ state: 'visible', timeout: 8000 });
+
+    // 普通员工可从任务大厅直接发榜
+    await page.locator('.hall-publish-btn').click();
+    const publishModal = page.locator('.hall-publish-modal .ant-modal');
+    await publishModal.waitFor({ state: 'visible', timeout: 5000 });
+    const publishedTitle = `E2E 发榜悬赏 ${Date.now().toString().slice(-6)}`;
+    await publishModal.locator('#title').fill(publishedTitle);
+    await publishModal.locator('#summary').fill('由张伟在任务大厅公开发布的端到端验证悬赏。');
+    await publishModal.locator('#description').fill('验证任何员工都可以发榜，发布后立即出现在可接榜列表中。');
+    await publishModal.locator('#requirements').fill('梳理现状并给出清单\n完成改造并补充说明');
+    await publishModal.locator('#rewardTitle').fill('称号 · 试炼榜主');
+    await publishModal.locator('.hall-publish-submit').click();
+
+    const hallDrawer = page.locator('.hall-drawer-content');
+    await hallDrawer.waitFor({ state: 'visible', timeout: 8000 });
+    await expectText(hallDrawer, publishedTitle);
+    await expectText(hallDrawer, '试炼要求');
+    await expectText(hallDrawer, '要求');
+    await expectText(hallDrawer, '完成改造并补充说明');
+    await expectText(hallDrawer.locator('.hall-issued-note'), '这是你发布的悬赏');
+    await expectText(hallDrawer.locator('.hall-drawer-footer'), '我发布的悬赏');
+    if ((await hallDrawer.locator('.hall-claim-btn').count()) !== 0) {
+      throw new Error('自己发布的悬赏不应展示立即接榜按钮');
+    }
+    await shot('22-task-hall-published.png');
+    await hallDrawer.locator('.hall-drawer-close').click();
+    await hallDrawer.waitFor({ state: 'hidden', timeout: 5000 });
+
+    // 发榜后自动回到可接榜，并显示「我发布的」标记
+    const publishedCard = page.locator('.hall-card').filter({ hasText: publishedTitle });
+    await publishedCard.waitFor({ state: 'visible', timeout: 5000 });
+    await expectText(publishedCard.locator('.hall-card-issued'), '我发布的');
+    await expectText(publishedCard.locator('.hall-card-issuer'), '张伟');
+    await shot('23-task-hall-after-publish.png');
+    ok('普通员工发榜成功，详情与可接榜列表正确回显且不能接自己的悬赏');
+  });
+
   await step('张伟：退出登录并重新选择员工登录', async () => {
     await page.goto(`${BASE}/topology`, { waitUntil: 'networkidle' });
     const avatar = page.locator('.profilewrap .avatar');

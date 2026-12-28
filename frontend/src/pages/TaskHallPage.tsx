@@ -1,5 +1,19 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { App, Button, Drawer, Empty, Pagination, Skeleton } from 'antd';
+import {
+  App,
+  Button,
+  DatePicker,
+  Drawer,
+  Empty,
+  Form,
+  Input,
+  InputNumber,
+  Modal,
+  Pagination,
+  Select,
+  Skeleton,
+} from 'antd';
+import dayjs, { type Dayjs } from 'dayjs';
 import {
   ArrowRightOutlined,
   CheckCircleFilled,
@@ -8,6 +22,7 @@ import {
   CrownOutlined,
   FireOutlined,
   GiftOutlined,
+  PlusOutlined,
   SearchOutlined,
   StarFilled,
   TeamOutlined,
@@ -17,7 +32,12 @@ import {
 } from '@ant-design/icons';
 import { taskHallApi } from '../api/endpoints';
 import { describeError } from '../api/http';
-import type { TaskHallOverviewResponse, TaskHallTaskResponse } from '../api/types';
+import type {
+  TaskHallCategory,
+  TaskHallOverviewResponse,
+  TaskHallRarity,
+  TaskHallTaskResponse,
+} from '../api/types';
 import { useAuth } from '../auth/AuthContext';
 import { formatDate } from '../ui/meta';
 import '../styles/task-hall.css';
@@ -31,6 +51,36 @@ const FILTERS: Array<{ key: FilterKey; label: string }> = [
   { key: 'DONE', label: '已结榜' },
 ];
 
+const { TextArea } = Input;
+
+const CATEGORY_OPTIONS: Array<{ value: TaskHallCategory; label: string }> = [
+  { value: 'ENGINEERING', label: '研发攻坚' },
+  { value: 'TESTING', label: '测试验收' },
+  { value: 'OPERATIONS', label: '运维保障' },
+  { value: 'DATA', label: '数据治理' },
+  { value: 'DOCUMENTATION', label: '文档整理' },
+  { value: 'DESIGN', label: '设计创意' },
+];
+
+const RARITY_OPTIONS: Array<{ value: TaskHallRarity; label: string }> = [
+  { value: 'TIAN', label: '天级悬赏' },
+  { value: 'DI', label: '地级悬赏' },
+  { value: 'XUAN', label: '玄级悬赏' },
+  { value: 'HUANG', label: '黄级悬赏' },
+];
+
+interface PublishFormValues {
+  title: string;
+  summary: string;
+  description: string;
+  requirements: string;
+  category: TaskHallCategory;
+  rarity: TaskHallRarity;
+  rewardPoints: number;
+  rewardTitle?: string;
+  deadline: Dayjs;
+}
+
 function deadlineText(task: TaskHallTaskResponse) {
   if (task.status === 'DONE') return '已结榜';
   if (task.remainingDays < 0) return `已截止 ${Math.abs(task.remainingDays)} 天`;
@@ -41,7 +91,7 @@ function deadlineText(task: TaskHallTaskResponse) {
 
 export default function TaskHallPage() {
   const { message } = App.useApp();
-  const { version } = useAuth();
+  const { me, version } = useAuth();
   const [data, setData] = useState<TaskHallOverviewResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -50,9 +100,26 @@ export default function TaskHallPage() {
   const [keyword, setKeyword] = useState('');
   const [detailId, setDetailId] = useState<number | null>(null);
   const [claiming, setClaiming] = useState(false);
+  const [publishOpen, setPublishOpen] = useState(false);
+  const [publishing, setPublishing] = useState(false);
   const [page, setPage] = useState(1);
   const [columns, setColumns] = useState(3);
   const gridAreaRef = useRef<HTMLDivElement | null>(null);
+  const [publishForm] = Form.useForm<PublishFormValues>();
+  const publishInitialValues = useMemo<PublishFormValues>(
+    () => ({
+      title: '',
+      summary: '',
+      description: '',
+      requirements: '',
+      category: 'ENGINEERING',
+      rarity: 'XUAN',
+      rewardPoints: 200,
+      rewardTitle: '',
+      deadline: dayjs().add(7, 'day'),
+    }),
+    [],
+  );
 
   const load = useCallback(async (showLoading = true) => {
     if (showLoading) setLoading(true);
@@ -140,6 +207,41 @@ export default function TaskHallPage() {
     () => (data?.tasks ?? []).filter((task) => task.claimedByMe),
     [data],
   );
+
+  const handlePublish = async () => {
+    let values: PublishFormValues;
+    try {
+      values = await publishForm.validateFields();
+    } catch {
+      return;
+    }
+    setPublishing(true);
+    try {
+      const created = await taskHallApi.create({
+        title: values.title.trim(),
+        summary: values.summary.trim(),
+        description: values.description.trim(),
+        requirements: values.requirements.trim(),
+        category: values.category,
+        rarity: values.rarity,
+        rewardPoints: values.rewardPoints,
+        rewardTitle: values.rewardTitle?.trim() || null,
+        deadline: values.deadline.format('YYYY-MM-DD'),
+      });
+      setPublishOpen(false);
+      setFilter('OPEN');
+      setCategory('ALL');
+      setKeyword('');
+      setPage(1);
+      await load(false);
+      setDetailId(created.id);
+      message.success(`发榜成功！「${created.title}」已登上悬赏榜`);
+    } catch (err) {
+      message.error(describeError(err));
+    } finally {
+      setPublishing(false);
+    }
+  };
 
   const handleClaim = async (task: TaskHallTaskResponse) => {
     setClaiming(true);
@@ -240,15 +342,25 @@ export default function TaskHallPage() {
                 </button>
               ))}
             </div>
-            <label className="hall-search">
-              <SearchOutlined />
-              <input
-                value={keyword}
-                onChange={(e) => setKeyword(e.target.value)}
-                placeholder="搜索悬赏 / 发布方"
-                aria-label="搜索悬赏"
-              />
-            </label>
+            <div className="hall-toolbar-right">
+              <label className="hall-search">
+                <SearchOutlined />
+                <input
+                  value={keyword}
+                  onChange={(e) => setKeyword(e.target.value)}
+                  placeholder="搜索悬赏 / 发布方"
+                  aria-label="搜索悬赏"
+                />
+              </label>
+              <Button
+                type="primary"
+                icon={<PlusOutlined />}
+                className="hall-publish-btn"
+                onClick={() => setPublishOpen(true)}
+              >
+                发榜
+              </Button>
+            </div>
           </div>
 
           <div className="hall-category-row">
@@ -320,7 +432,10 @@ export default function TaskHallPage() {
                   <h3 className="hall-card-title">{task.title}</h3>
                   <p className="hall-card-summary">{task.summary}</p>
                   <div className="hall-card-issuer">
-                    <TeamOutlined /> {task.issuerName}
+                    <span className="hall-card-issuer-name">
+                      <TeamOutlined /> {task.issuerName}
+                    </span>
+                    {task.issuedByMe && <span className="hall-card-issued">我发布的</span>}
                   </div>
                   <div className="hall-card-deadline">
                     <ClockCircleOutlined />
@@ -448,6 +563,113 @@ export default function TaskHallPage() {
         </aside>
       </div>
 
+      <Modal
+        open={publishOpen}
+        title={(
+          <span className="hall-publish-title">
+            <span className="hall-publish-seal">榜</span>
+            发布悬赏 · 发榜
+          </span>
+        )}
+        onCancel={() => setPublishOpen(false)}
+        onOk={() => void handlePublish()}
+        confirmLoading={publishing}
+        okText="发布悬赏"
+        cancelText="取消"
+        width={640}
+        destroyOnHidden
+        rootClassName="hall-publish-modal"
+        okButtonProps={{ className: 'hall-publish-submit' }}
+      >
+        <Form
+          form={publishForm}
+          layout="vertical"
+          initialValues={publishInitialValues}
+          className="hall-publish-form"
+          onFinish={() => void handlePublish()}
+        >
+          <div className="hall-publish-hint">
+            <TeamOutlined /> 任何员工都可以发榜。将以 <b>{me?.name ?? '当前身份'}</b> 名义发布，发布后立即进入「可接榜」。
+          </div>
+          <Form.Item
+            name="title"
+            label="悬赏标题"
+            rules={[
+              { required: true, whitespace: true, message: '请输入悬赏标题' },
+              { max: 120, message: '悬赏标题不超过 120 字' },
+            ]}
+          >
+            <Input maxLength={120} showCount placeholder="一句话说清要办的事，如：值班告警降噪专项" />
+          </Form.Item>
+          <Form.Item
+            name="summary"
+            label="悬赏简介"
+            rules={[
+              { required: true, whitespace: true, message: '请输入悬赏简介' },
+              { max: 240, message: '悬赏简介不超过 240 字' },
+            ]}
+          >
+            <TextArea rows={2} maxLength={240} showCount placeholder="卡片上展示的简短说明，如：收敛重复告警，提升值班响应效率" />
+          </Form.Item>
+          <div className="hall-publish-row">
+            <Form.Item name="category" label="任务类别" rules={[{ required: true, message: '请选择任务类别' }]}>
+              <Select options={CATEGORY_OPTIONS} />
+            </Form.Item>
+            <Form.Item name="rarity" label="悬赏等级" rules={[{ required: true, message: '请选择悬赏等级' }]}>
+              <Select options={RARITY_OPTIONS} />
+            </Form.Item>
+          </div>
+          <div className="hall-publish-row">
+            <Form.Item
+              name="rewardPoints"
+              label="功勋奖励"
+              rules={[{ required: true, message: '请填写功勋奖励' }]}
+            >
+              <InputNumber min={1} max={99999} precision={0} style={{ width: '100%' }} suffix="功勋" />
+            </Form.Item>
+            <Form.Item name="rewardTitle" label="称号奖励（可选）">
+              <Input maxLength={64} placeholder="如：称号 · 破阵先锋" />
+            </Form.Item>
+          </div>
+          <div className="hall-publish-row">
+            <Form.Item
+              name="deadline"
+              label="截止日期"
+              rules={[{ required: true, message: '请选择截止日期' }]}
+            >
+              <DatePicker
+                style={{ width: '100%' }}
+                format="YYYY-MM-DD"
+                disabledDate={(current) => !!current && current < dayjs().startOf('day')}
+              />
+            </Form.Item>
+            <Form.Item label="发布方">
+              <Input value={me?.name ? `${me.name}（我）` : '当前员工（我）'} disabled />
+            </Form.Item>
+          </div>
+          <Form.Item
+            name="description"
+            label="悬赏缘起"
+            rules={[
+              { required: true, whitespace: true, message: '请输入悬赏缘起' },
+              { max: 2000, message: '悬赏缘起不超过 2000 字' },
+            ]}
+          >
+            <TextArea rows={3} maxLength={2000} showCount placeholder="背景、目标、交付物与验收方式" />
+          </Form.Item>
+          <Form.Item
+            name="requirements"
+            label="试炼要求"
+            rules={[
+              { required: true, whitespace: true, message: '请输入试炼要求' },
+              { max: 2000, message: '试炼要求不超过 2000 字' },
+            ]}
+          >
+            <TextArea rows={4} maxLength={2000} showCount placeholder={'每行一条要求，例如：\n梳理现有规则并给出清单\n完成改造并补充说明'} />
+          </Form.Item>
+        </Form>
+      </Modal>
+
       <Drawer
         open={!!detailTask}
         onClose={() => setDetailId(null)}
@@ -520,6 +742,11 @@ export default function TaskHallPage() {
                 </div>
               </section>
 
+              {detailTask.issuedByMe && detailTask.status === 'OPEN' && (
+                <div className="hall-issued-note">
+                  <TeamOutlined /> 这是你发布的悬赏，等待其他道友接榜；不能接自己发布的悬赏。
+                </div>
+              )}
               {detailTask.claimedByMe && detailTask.status === 'CLAIMED' && (
                 <div className="hall-claimed-note">
                   <CheckCircleFilled /> 你已接下此榜，请按试炼要求推进并静候结榜。
@@ -529,7 +756,7 @@ export default function TaskHallPage() {
 
             <div className="hall-drawer-footer">
               <Button onClick={() => setDetailId(null)}>关闭</Button>
-              {detailTask.status === 'OPEN' && (
+              {detailTask.status === 'OPEN' && !detailTask.issuedByMe && (
                 <Button
                   type="primary"
                   size="large"
@@ -539,6 +766,9 @@ export default function TaskHallPage() {
                 >
                   <ThunderboltOutlined /> 立即接榜
                 </Button>
+              )}
+              {detailTask.status === 'OPEN' && detailTask.issuedByMe && (
+                <Button size="large" disabled>我发布的悬赏</Button>
               )}
               {detailTask.status === 'CLAIMED' && (
                 <Button size="large" disabled>

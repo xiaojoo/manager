@@ -31,6 +31,7 @@ import type {
   RequirementStatus,
   RequirementSummaryResponse,
   RequirementType,
+  TaskHallCreatePayload,
   TaskHallOverviewResponse,
   TaskHallTaskResponse,
 } from './types';
@@ -262,6 +263,7 @@ export const topologyApi = {
 
 export const taskHallApi = {
   overview: () => http.get<TaskHallOverviewResponse>('/task-hall'),
+  create: (payload: TaskHallCreatePayload) => http.post<TaskHallTaskResponse>('/task-hall', payload),
   detail: (id: number) => http.get<TaskHallTaskResponse>(`/task-hall/tasks/${id}`),
   claim: (id: number) => http.post<TaskHallTaskResponse>(`/task-hall/tasks/${id}/claim`),
 };

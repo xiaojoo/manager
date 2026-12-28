@@ -15,6 +15,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.http.MediaType;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 
@@ -89,5 +90,60 @@ class TaskHallIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.me.claimedCount").value(1))
                 .andExpect(jsonPath("$.data.me.inProgressCount").value(1));
+    }
+
+    @Test
+    void anyEmployeeCanPublishAndCannotClaimOwnTask() throws Exception {
+        Department dept = departmentRepository.save(new Department("HALLPUBDEPT", "任务大厅发榜测试部", null));
+        Employee issuer = employeeRepository.save(new Employee("HALLPUB1", "发榜甲", "hallpub1@example.com", "工程师", dept.getId()));
+        Employee claimer = employeeRepository.save(new Employee("HALLPUB2", "接榜丙", "hallpub2@example.com", "工程师", dept.getId()));
+
+        String payload = """
+                {
+                  "title": "发榜集成测试悬赏",
+                  "summary": "普通员工发榜后应出现在任务大厅",
+                  "description": "验证任何在职员工都可以发布悬赏，并记录发布者。",
+                  "requirements": "要求甲\\n\\n 要求乙 ",
+                  "category": "ENGINEERING",
+                  "rarity": "XUAN",
+                  "rewardPoints": 260,
+                  "rewardTitle": "称号 · 发榜先锋",
+                  "deadline": "%s"
+                }
+                """.formatted(LocalDate.now().plusDays(5));
+
+        mockMvc.perform(post("/api/task-hall").header("X-Dev-User", "HALLPUB1")
+                        .contentType(MediaType.APPLICATION_JSON).content(payload))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.title").value("发榜集成测试悬赏"))
+                .andExpect(jsonPath("$.data.status").value("OPEN"))
+                .andExpect(jsonPath("$.data.issuerName").value("发榜甲"))
+                .andExpect(jsonPath("$.data.issuedByMe").value(true))
+                .andExpect(jsonPath("$.data.claimable").value(false))
+                .andExpect(jsonPath("$.data.requirements.length()").value(2))
+                .andExpect(jsonPath("$.data.requirements[1]").value("要求乙"));
+
+        TaskHallTask created = taskRepository.findAllByOrderByIdAsc().stream()
+                .filter(t -> "发榜集成测试悬赏".equals(t.getTitle()))
+                .findFirst()
+                .orElseThrow();
+        if (!issuer.getId().equals(created.getIssuerId())) {
+            throw new AssertionError("发榜应记录当前发布者");
+        }
+
+        mockMvc.perform(get("/api/task-hall").header("X-Dev-User", "HALLPUB2"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.tasks[?(@.id == " + created.getId() + ")].issuedByMe").value(false))
+                .andExpect(jsonPath("$.data.tasks[?(@.id == " + created.getId() + ")].claimable").value(true));
+
+        // 发布者不能接自己的悬赏
+        mockMvc.perform(post("/api/task-hall/tasks/" + created.getId() + "/claim").header("X-Dev-User", "HALLPUB1"))
+                .andExpect(status().isConflict());
+
+        // 其他员工可以正常接榜
+        mockMvc.perform(post("/api/task-hall/tasks/" + created.getId() + "/claim").header("X-Dev-User", "HALLPUB2"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("CLAIMED"))
+                .andExpect(jsonPath("$.data.claimerName").value("接榜丙"));
     }
 }

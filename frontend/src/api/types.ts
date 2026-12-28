@@ -480,6 +480,19 @@ export interface HrWorkflowEventNode {
 
 export type TaskHallStatus = 'OPEN' | 'CLAIMED' | 'DONE';
 export type TaskHallRarity = 'TIAN' | 'DI' | 'XUAN' | 'HUANG';
+export type TaskHallCategory = 'ENGINEERING' | 'TESTING' | 'OPERATIONS' | 'DATA' | 'DOCUMENTATION' | 'DESIGN';
+
+export interface TaskHallCreatePayload {
+  title: string;
+  summary: string;
+  description: string;
+  requirements: string;
+  category: TaskHallCategory;
+  rarity: TaskHallRarity;
+  rewardPoints: number;
+  rewardTitle?: string | null;
+  deadline: string;
+}
 
 export interface TaskHallTaskResponse {
   id: number;
@@ -504,6 +517,7 @@ export interface TaskHallTaskResponse {
   completedAt: string | null;
   claimedByMe: boolean;
   claimable: boolean;
+  issuedByMe: boolean;
 }
 
 export interface TaskHallRankingResponse {

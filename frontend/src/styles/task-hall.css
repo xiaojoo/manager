@@ -358,6 +358,31 @@ body.theme-dark .hall-filter-tab.active span {
   background: rgba(255, 255, 255, 0.3);
 }
 
+.hall-toolbar-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.hall-publish-btn.ant-btn {
+  height: 36px;
+  padding: 0 15px;
+  border: none;
+  border-radius: 10px;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #201606;
+  background: linear-gradient(135deg, #e7c27a, #c38a2b);
+  box-shadow: 0 6px 16px rgba(195, 138, 43, 0.26);
+}
+
+.hall-publish-btn.ant-btn:hover {
+  color: #201606 !important;
+  background: linear-gradient(135deg, #f0cf8d, #d39735) !important;
+  box-shadow: 0 8px 20px rgba(195, 138, 43, 0.34);
+}
+
 .hall-search {
   display: inline-flex;
   align-items: center;
@@ -608,13 +633,37 @@ body.theme-dark .hall-status-pill.status-done { color: #77d6ab; background: rgba
 .hall-card-issuer {
   display: flex;
   align-items: center;
-  gap: 5px;
+  gap: 6px;
   margin-top: 10px;
+  min-width: 0;
   font-size: 11.5px;
   color: var(--ink3);
+}
+
+.hall-card-issuer-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.hall-card-issued {
+  flex: none;
+  padding: 1px 6px;
+  border-radius: 99px;
+  font-size: 10px;
+  line-height: 1.5;
+  font-weight: 600;
+  color: #7a5312;
+  background: var(--hall-gold-soft);
+  border: 1px solid var(--hall-gold-line);
+}
+
+body.theme-dark .hall-card-issued {
+  color: #f0cd8d;
 }
 
 .hall-card-deadline {
@@ -1325,6 +1374,23 @@ body.theme-dark .hall-reward-side {
   overflow-wrap: anywhere;
 }
 
+.hall-issued-note {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 18px;
+  padding: 11px 13px;
+  border-radius: 10px;
+  background: rgba(197, 138, 42, 0.1);
+  border: 1px solid rgba(197, 138, 42, 0.24);
+  font-size: 12px;
+  color: #7a5312;
+}
+
+body.theme-dark .hall-issued-note {
+  color: #f0cd8d;
+}
+
 .hall-claimed-note {
   display: flex;
   align-items: center;
@@ -1371,6 +1437,106 @@ body.theme-dark .hall-claimed-note {
   box-shadow: 0 10px 22px rgba(195, 138, 43, 0.38);
 }
 
+/* ---------------------------------------------------------------- 发榜弹窗 */
+
+.hall-publish-modal .ant-modal {
+  top: 36px;
+  padding-bottom: 20px;
+}
+
+.hall-publish-modal .ant-modal-container {
+  border-radius: 16px;
+  padding: 22px 24px 18px;
+}
+
+.hall-publish-modal .ant-modal-header {
+  margin-bottom: 12px;
+}
+
+.hall-publish-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.hall-publish-seal {
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+  display: grid;
+  place-items: center;
+  font-size: 12px;
+  font-weight: 700;
+  color: #1b1408;
+  background: linear-gradient(135deg, #f1d49a, #c99436);
+  box-shadow: 0 3px 10px rgba(201, 148, 54, 0.3);
+}
+
+.hall-publish-hint {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-bottom: 14px;
+  padding: 9px 12px;
+  border-radius: 10px;
+  font-size: 12px;
+  line-height: 1.6;
+  color: #7a5312;
+  background: rgba(197, 138, 42, 0.09);
+  border: 1px solid rgba(197, 138, 42, 0.22);
+}
+
+.hall-publish-hint b {
+  font-weight: 700;
+}
+
+body.theme-dark .hall-publish-hint {
+  color: #f0cd8d;
+}
+
+.hall-publish-form .ant-form-item {
+  margin-bottom: 13px;
+}
+
+.hall-publish-form .ant-form-item-label {
+  padding-bottom: 4px;
+}
+
+.hall-publish-form .ant-form-item-label > label {
+  height: auto;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink2);
+}
+
+.hall-publish-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+.hall-publish-submit.ant-btn {
+  border: none;
+  font-weight: 700;
+  color: #201606;
+  background: linear-gradient(135deg, #e7c27a, #c38a2b);
+  box-shadow: 0 6px 16px rgba(195, 138, 43, 0.26);
+}
+
+.hall-publish-submit.ant-btn:hover {
+  color: #201606 !important;
+  background: linear-gradient(135deg, #f0cf8d, #d39735) !important;
+}
+
+.hall-publish-submit.ant-btn:disabled {
+  color: #201606;
+  opacity: 0.7;
+}
+
 /* ---------------------------------------------------------------- 响应式 */
 
 @media (max-width: 1220px) {
@@ -1414,7 +1580,16 @@ body.theme-dark .hall-claimed-note {
     flex: 1;
   }
 
+  .hall-toolbar-right {
+    width: 100%;
+  }
+
   .hall-search input {
     width: 100%;
+  }
+
+  .hall-publish-row {
+    grid-template-columns: 1fr;
+    gap: 0;
   }
 }

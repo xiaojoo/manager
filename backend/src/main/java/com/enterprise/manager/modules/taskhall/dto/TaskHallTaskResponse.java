@@ -27,5 +27,6 @@ public record TaskHallTaskResponse(
         Instant claimedAt,
         Instant completedAt,
         boolean claimedByMe,
-        boolean claimable) {
+        boolean claimable,
+        boolean issuedByMe) {
 }

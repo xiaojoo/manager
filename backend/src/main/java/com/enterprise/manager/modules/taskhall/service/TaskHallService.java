@@ -1,9 +1,11 @@
 package com.enterprise.manager.modules.taskhall.service;
 
+import com.enterprise.manager.common.exception.BadRequestException;
 import com.enterprise.manager.common.exception.ConflictException;
 import com.enterprise.manager.common.exception.NotFoundException;
 import com.enterprise.manager.modules.identity.api.EmployeeRef;
 import com.enterprise.manager.modules.identity.api.IdentityQueryApi;
+import com.enterprise.manager.modules.taskhall.dto.TaskHallCreateRequest;
 import com.enterprise.manager.modules.taskhall.dto.TaskHallMeResponse;
 import com.enterprise.manager.modules.taskhall.dto.TaskHallOverviewResponse;
 import com.enterprise.manager.modules.taskhall.dto.TaskHallRankingResponse;
@@ -92,7 +94,42 @@ public class TaskHallService {
     }
 
     @Transactional
+    public TaskHallTaskResponse create(TaskHallCreateRequest request, CurrentUser actor) {
+        String requirements = normalizeRequirements(request.requirements());
+        if (requirements.isBlank()) {
+            throw new BadRequestException("请至少填写一条试炼要求");
+        }
+        String rewardTitle = request.rewardTitle() == null ? null : request.rewardTitle().trim();
+        if (rewardTitle != null && rewardTitle.isEmpty()) {
+            rewardTitle = null;
+        }
+        TaskHallTask task = new TaskHallTask(
+                request.title().trim(),
+                request.summary().trim(),
+                request.description().trim(),
+                requirements,
+                request.category(),
+                request.rarity(),
+                request.rewardPoints(),
+                rewardTitle,
+                request.deadline(),
+                TaskStatus.OPEN,
+                actor.name(),
+                null,
+                null,
+                null,
+                null,
+                actor.employeeId());
+        return toResponse(taskRepository.save(task), actor);
+    }
+
+    @Transactional
     public TaskHallTaskResponse claim(Long id, CurrentUser actor) {
+        TaskHallTask before = taskRepository.findById(id)
+                .orElseThrow(() -> new NotFoundException("悬赏任务不存在"));
+        if (before.getIssuerId() != null && before.getIssuerId().equals(actor.employeeId())) {
+            throw new ConflictException("不能接自己发布的悬赏，去挑一桩其他道友的发榜吧");
+        }
         Instant now = Instant.now();
         int updated = taskRepository.claimAtomic(id, actor.employeeId(), actor.name(), TaskStatus.OPEN,
                 TaskStatus.CLAIMED, now);
@@ -134,14 +171,20 @@ public class TaskHallService {
         return result;
     }
 
-    private TaskHallTaskResponse toResponse(TaskHallTask task, CurrentUser actor) {
-        List<String> requirements = task.getRequirements() == null || task.getRequirements().isBlank()
-                ? List.of()
-                : Arrays.stream(task.getRequirements().split("\\r?\\n"))
+    private String normalizeRequirements(String raw) {
+        if (raw == null) {
+            return "";
+        }
+        return Arrays.stream(raw.split("\\r?\\n"))
                 .map(String::trim)
                 .filter(s -> !s.isEmpty())
-                .toList();
+                .collect(Collectors.joining("\n"));
+    }
+
+    private TaskHallTaskResponse toResponse(TaskHallTask task, CurrentUser actor) {
+        List<String> requirements = normalizeRequirements(task.getRequirements()).lines().toList();
         long remainingDays = ChronoUnit.DAYS.between(LocalDate.now(), task.getDeadline());
+        boolean issuedByMe = task.getIssuerId() != null && task.getIssuerId().equals(actor.employeeId());
         return new TaskHallTaskResponse(
                 task.getId(),
                 task.getTitle(),
@@ -164,6 +207,7 @@ public class TaskHallService {
                 task.getClaimedAt(),
                 task.getCompletedAt(),
                 actor.employeeId().equals(task.getClaimerId()),
-                task.getStatus() == TaskStatus.OPEN);
+                task.getStatus() == TaskStatus.OPEN && !issuedByMe,
+                issuedByMe);
     }
 }
