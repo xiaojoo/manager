@@ -262,13 +262,12 @@
   .btn.primary{background:#14181c;border-color:#14181c;color:#fff}
   .btn svg{width:13px;height:13px}
 
-  .toasts{position:fixed;right:20px;bottom:20px;z-index:200;display:flex;flex-direction:column;gap:8px;align-items:flex-end}
-  @media (min-width:1181px){.toasts{right:170px;bottom:258px}:scope.drawer-open .toasts{right:442px}}
+  .toasts{position:fixed;right:18px;top:18px;bottom:auto;z-index:200;display:flex;flex-direction:column;gap:8px;align-items:flex-end;pointer-events:none}
   .toast{display:flex;align-items:center;gap:9px;background:#14181c;color:#fff;font-size:11.5px;padding:10px 14px;border-radius: 7px;box-shadow:0 12px 30px rgba(20,24,28,.28);animation:tin .25s ease;max-width:360px}
   .toast .ti{width:17px;height:17px;border-radius:50%;background:rgba(255,255,255,.14);display:grid;place-items:center;flex:none}
   .toast .ti svg{width:10px;height:10px}
-  @keyframes tin{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
-  .toast.out{opacity:0;transform:translateY(8px);transition:.2s}
+  @keyframes tin{from{opacity:0;transform:translateY(-8px)}to{opacity:1;transform:none}}
+  .toast.out{opacity:0;transform:translateY(-8px);transition:.2s}
 
   :scope.paused .wire,:scope.paused .shield-line,:scope.paused .shield::before,:scope.paused .tick .nowbadge,:scope.paused .ctip{animation-play-state:paused}
   @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition:none!important}}
