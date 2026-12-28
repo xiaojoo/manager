@@ -1444,13 +1444,13 @@ body.theme-dark .hall-claimed-note {
 /* ---------------------------------------------------------------- 发榜弹窗 */
 
 .hall-publish-modal .ant-modal {
-  top: 36px;
-  padding-bottom: 20px;
+  top: 28px;
+  padding-bottom: 16px;
 }
 
 .hall-publish-modal .ant-modal-container {
   border-radius: 16px;
-  padding: 22px 24px 18px;
+  padding: 20px 24px 14px;
 }
 
 .hall-publish-modal .ant-modal-header {
@@ -1515,6 +1515,19 @@ body.theme-dark .hall-publish-hint {
   font-size: 12px;
   font-weight: 600;
   color: var(--ink2);
+}
+
+.hall-publish-form .ant-input-textarea-show-count .ant-input-data-count {
+  right: 28px;
+  bottom: 6px;
+  font-size: 11px;
+  line-height: 16px;
+  color: var(--ink3);
+  pointer-events: none;
+}
+
+.hall-publish-form .ant-input-textarea-show-count textarea {
+  padding-bottom: 26px;
 }
 
 .hall-publish-row {

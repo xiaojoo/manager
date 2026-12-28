@@ -655,7 +655,7 @@ export default function TaskHallPage() {
               { max: 2000, message: '悬赏缘起不超过 2000 字' },
             ]}
           >
-            <TextArea rows={3} maxLength={2000} showCount placeholder="背景、目标、交付物与验收方式" />
+            <TextArea rows={2} maxLength={2000} showCount placeholder="背景、目标、交付物与验收方式" />
           </Form.Item>
           <Form.Item
             name="requirements"
@@ -665,7 +665,7 @@ export default function TaskHallPage() {
               { max: 2000, message: '试炼要求不超过 2000 字' },
             ]}
           >
-            <TextArea rows={4} maxLength={2000} showCount placeholder={'每行一条要求，例如：\n梳理现有规则并给出清单\n完成改造并补充说明'} />
+            <TextArea rows={3} maxLength={2000} showCount placeholder={'每行一条要求，例如：\n梳理现有规则并给出清单\n完成改造并补充说明'} />
           </Form.Item>
         </Form>
       </Modal>
