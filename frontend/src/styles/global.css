@@ -342,6 +342,53 @@ body {
   flex: 1;
 }
 
+.req-toolbar {
+  align-items: center;
+}
+
+.req-filter-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  flex: 1 1 520px;
+  min-width: 0;
+}
+
+.req-filter-group .req-filter-project {
+  flex: 1.2 1 160px;
+  min-width: 150px;
+}
+
+.req-filter-group .req-filter-status {
+  flex: 1.25 1 150px;
+  min-width: 140px;
+}
+
+.req-filter-group .req-filter-priority {
+  flex: 0.65 1 96px;
+  min-width: 92px;
+}
+
+.req-filter-group .req-filter-search {
+  flex: 1.8 1 214px;
+  min-width: 190px;
+}
+
+.req-filter-group > span {
+  flex: none;
+  white-space: nowrap;
+}
+
+.req-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+  margin-left: auto;
+}
+
 .detail-section-title {
   font-size: 13px;
   font-weight: 700;

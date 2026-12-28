@@ -161,6 +161,19 @@ async function main() {
     if ((await page.locator('.app-tooltip').count()) !== 0) {
       throw new Error('顶部员工下拉输入框不应显示 hover 气泡');
     }
+    const filterWidths = await page.evaluate(() => {
+      const width = (selector) => Math.round(document.querySelector(selector)?.getBoundingClientRect().width ?? 0);
+      return {
+        project: width('.req-filter-project'),
+        status: width('.req-filter-status'),
+        priority: width('.req-filter-priority'),
+        search: width('.req-filter-search'),
+        toolbarHeight: Math.round(document.querySelector('.req-toolbar')?.getBoundingClientRect().height ?? 0),
+      };
+    });
+    if (filterWidths.project <= 160 || filterWidths.status <= 150 || filterWidths.search <= 214 || filterWidths.toolbarHeight > 40) {
+      throw new Error(`筛选输入框应随视口自适应加宽并保持单行：${JSON.stringify(filterWidths)}`);
+    }
     const userSelectTitle = await userSelect.locator('.ant-select-content').getAttribute('title');
     if (userSelectTitle !== null) {
       throw new Error('顶部员工下拉输入框的 title 未清理，仍可能出现原生气泡');

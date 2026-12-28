@@ -235,76 +235,79 @@ export default function RequirementsPage() {
   return (
     <div className="stack">
       <div className="glass-table-card">
-        <div className="toolbar" style={{ gap: 8 }}>
-          <Select
-            allowClear
-            placeholder="全部项目"
-            style={{ width: 160 }}
-            value={filters.projectId}
-            onChange={(value) => updateFilter({ projectId: value })}
-            options={projects.map((p) => ({ value: p.id, label: `${p.name}（${p.code}）` }))}
-          />
-          <Select
-            mode="multiple"
-            allowClear
-            maxTagCount="responsive"
-            placeholder="状态（可多选）"
-            style={{ minWidth: 150, maxWidth: 250 }}
-            value={filters.statuses}
-            onChange={(value) => updateFilter({ statuses: value })}
-            options={statusOptions}
-          />
-          <Select
-            allowClear
-            placeholder="优先级"
-            style={{ width: 96 }}
-            value={filters.priority}
-            onChange={(value) => updateFilter({ priority: value })}
-            options={[
-              { value: 'URGENT', label: '紧急' },
-              { value: 'HIGH', label: '高' },
-              { value: 'MEDIUM', label: '中' },
-              { value: 'LOW', label: '低' },
-            ]}
-          />
-          <Input
-            allowClear
-            prefix={<SearchOutlined />}
-            placeholder="搜索标题 / 描述 / 验收标准"
-            style={{ width: 214 }}
-            value={keywordInput}
-            onChange={(e) => setKeywordInput(e.target.value)}
-            onPressEnter={() => updateFilter({ keyword: keywordInput.trim() || undefined })}
-            onBlur={() => {
-              if ((keywordInput.trim() || undefined) !== filters.keyword) {
-                updateFilter({ keyword: keywordInput.trim() || undefined });
-              }
-            }}
-          />
-          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12.5 }}>
-            <Switch size="small" checked={!!filters.overdue} onChange={(checked) => updateFilter({ overdue: checked || undefined })} />
-            仅逾期
-          </span>
-          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12.5 }}>
-            <Switch size="small" checked={!!filters.unassigned} onChange={(checked) => updateFilter({ unassigned: checked || undefined })} />
-            仅待领取
-          </span>
-          <div className="spacer" />
-          <Select
-            style={{ width: 128 }}
-            value={filters.sort}
-            onChange={(value) => updateFilter({ sort: value })}
-            options={[
-              { value: 'createdAt,desc', label: '最新创建' },
-              { value: 'createdAt,asc', label: '最早创建' },
-              { value: 'dueDate,asc', label: '截止日期近→远' },
-              { value: 'updatedAt,desc', label: '最近更新' },
-            ]}
-          />
-          <Button icon={<ReloadOutlined />} onClick={() => void loadList()} />
-          <Button type="primary" icon={<PlusOutlined />} onClick={openCreate} disabled={projects.length === 0}>
-            新建需求
-          </Button>
+        <div className="toolbar req-toolbar" style={{ gap: 8 }}>
+          <div className="req-filter-group">
+            <Select
+              allowClear
+              className="req-filter-project"
+              placeholder="全部项目"
+              value={filters.projectId}
+              onChange={(value) => updateFilter({ projectId: value })}
+              options={projects.map((p) => ({ value: p.id, label: `${p.name}（${p.code}）` }))}
+            />
+            <Select
+              mode="multiple"
+              allowClear
+              maxTagCount="responsive"
+              className="req-filter-status"
+              placeholder="状态（可多选）"
+              value={filters.statuses}
+              onChange={(value) => updateFilter({ statuses: value })}
+              options={statusOptions}
+            />
+            <Select
+              allowClear
+              className="req-filter-priority"
+              placeholder="优先级"
+              value={filters.priority}
+              onChange={(value) => updateFilter({ priority: value })}
+              options={[
+                { value: 'URGENT', label: '紧急' },
+                { value: 'HIGH', label: '高' },
+                { value: 'MEDIUM', label: '中' },
+                { value: 'LOW', label: '低' },
+              ]}
+            />
+            <Input
+              allowClear
+              prefix={<SearchOutlined />}
+              className="req-filter-search"
+              placeholder="搜索标题 / 描述 / 验收标准"
+              value={keywordInput}
+              onChange={(e) => setKeywordInput(e.target.value)}
+              onPressEnter={() => updateFilter({ keyword: keywordInput.trim() || undefined })}
+              onBlur={() => {
+                if ((keywordInput.trim() || undefined) !== filters.keyword) {
+                  updateFilter({ keyword: keywordInput.trim() || undefined });
+                }
+              }}
+            />
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12.5 }}>
+              <Switch size="small" checked={!!filters.overdue} onChange={(checked) => updateFilter({ overdue: checked || undefined })} />
+              仅逾期
+            </span>
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12.5 }}>
+              <Switch size="small" checked={!!filters.unassigned} onChange={(checked) => updateFilter({ unassigned: checked || undefined })} />
+              仅待领取
+            </span>
+          </div>
+          <div className="req-actions">
+            <Select
+              style={{ width: 128 }}
+              value={filters.sort}
+              onChange={(value) => updateFilter({ sort: value })}
+              options={[
+                { value: 'createdAt,desc', label: '最新创建' },
+                { value: 'createdAt,asc', label: '最早创建' },
+                { value: 'dueDate,asc', label: '截止日期近→远' },
+                { value: 'updatedAt,desc', label: '最近更新' },
+              ]}
+            />
+            <Button icon={<ReloadOutlined />} onClick={() => void loadList()} />
+            <Button type="primary" icon={<PlusOutlined />} onClick={openCreate} disabled={projects.length === 0}>
+              新建需求
+            </Button>
+          </div>
         </div>
 
         {error && <Alert type="error" showIcon title="加载需求列表失败" description={error} style={{ marginBottom: 12 }} />}
