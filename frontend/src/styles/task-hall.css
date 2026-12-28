@@ -368,7 +368,7 @@ body.theme-dark .hall-filter-tab.active span {
 .hall-publish-btn.ant-btn {
   height: 36px;
   padding: 0 15px;
-  border: none;
+  border: 0 !important;
   border-radius: 10px;
   font-size: 12.5px;
   font-weight: 700;
@@ -377,7 +377,9 @@ body.theme-dark .hall-filter-tab.active span {
   box-shadow: 0 6px 16px rgba(195, 138, 43, 0.26);
 }
 
-.hall-publish-btn.ant-btn:hover {
+.hall-publish-btn.ant-btn:hover,
+.hall-publish-btn.ant-btn:focus-visible {
+  border: 0 !important;
   color: #201606 !important;
   background: linear-gradient(135deg, #f0cf8d, #d39735) !important;
   box-shadow: 0 8px 20px rgba(195, 138, 43, 0.34);
@@ -431,7 +433,7 @@ body.theme-dark .hall-filter-tab.active span {
 }
 
 .hall-category-chip:hover {
-  border-color: var(--hall-gold-line);
+  border-color: var(--hall-line);
   color: var(--hall-gold);
 }
 
@@ -1424,14 +1426,16 @@ body.theme-dark .hall-claimed-note {
 
 .hall-claim-btn.ant-btn {
   min-width: 148px;
-  border: none;
+  border: 0 !important;
   font-weight: 700;
   color: #201606;
   background: linear-gradient(135deg, #e7c27a, #c38a2b);
   box-shadow: 0 8px 18px rgba(195, 138, 43, 0.3);
 }
 
-.hall-claim-btn.ant-btn:hover {
+.hall-claim-btn.ant-btn:hover,
+.hall-claim-btn.ant-btn:focus-visible {
+  border: 0 !important;
   color: #201606 !important;
   background: linear-gradient(135deg, #f0cf8d, #d39735) !important;
   box-shadow: 0 10px 22px rgba(195, 138, 43, 0.38);
@@ -1520,14 +1524,16 @@ body.theme-dark .hall-publish-hint {
 }
 
 .hall-publish-submit.ant-btn {
-  border: none;
+  border: 0 !important;
   font-weight: 700;
   color: #201606;
   background: linear-gradient(135deg, #e7c27a, #c38a2b);
   box-shadow: 0 6px 16px rgba(195, 138, 43, 0.26);
 }
 
-.hall-publish-submit.ant-btn:hover {
+.hall-publish-submit.ant-btn:hover,
+.hall-publish-submit.ant-btn:focus-visible {
+  border: 0 !important;
   color: #201606 !important;
   background: linear-gradient(135deg, #f0cf8d, #d39735) !important;
 }

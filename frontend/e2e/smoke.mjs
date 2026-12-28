@@ -1049,8 +1049,18 @@ async function main() {
     await page.goto(`${BASE}/task-hall`, { waitUntil: 'networkidle' });
     await page.locator('.hall-card:not(.hall-card-skeleton)').first().waitFor({ state: 'visible', timeout: 8000 });
 
-    // 普通员工可从任务大厅直接发榜
-    await page.locator('.hall-publish-btn').click();
+    // 普通员工可从任务大厅直接发榜；操作按钮 hover 不应出现边框
+    const publishBtn = page.locator('.hall-publish-btn');
+    await publishBtn.hover();
+    await page.waitForTimeout(200);
+    const publishHoverBorder = await publishBtn.evaluate((el) => {
+      const style = getComputedStyle(el);
+      return { borderStyle: style.borderTopStyle, borderWidth: style.borderTopWidth };
+    });
+    if (publishHoverBorder.borderStyle !== 'none' || publishHoverBorder.borderWidth !== '0px') {
+      throw new Error(`发榜按钮 hover 不应出现边框：${JSON.stringify(publishHoverBorder)}`);
+    }
+    await publishBtn.click();
     const publishModal = page.locator('.hall-publish-modal .ant-modal');
     await publishModal.waitFor({ state: 'visible', timeout: 5000 });
     const publishedTitle = `E2E 发榜悬赏 ${Date.now().toString().slice(-6)}`;
