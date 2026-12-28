@@ -484,6 +484,14 @@ async function main() {
     await expectText(tip, '12/24 · 高优');
     await expectText(tip.locator('.big b'), '1');
     await expectText(tip, '占当日 33%');
+    await page.waitForTimeout(220);
+    const hoverStyle = await bar1224.locator('.sg.m').evaluate((el) => {
+      const cs = getComputedStyle(el);
+      return { radius: cs.borderRadius, shadow: cs.boxShadow };
+    });
+    if (hoverStyle.shadow.includes('inset') || !hoverStyle.shadow.includes('2px') || !hoverStyle.radius.startsWith('4px')) {
+      throw new Error(`悬停高亮应为外扩圆角光圈（内嵌白边会让内角变方）：${JSON.stringify(hoverStyle)}`);
+    }
     let tb = await tip.boundingBox();
     let gb = await guide.boundingBox();
     const bar1224Box = await bar1224.boundingBox();
