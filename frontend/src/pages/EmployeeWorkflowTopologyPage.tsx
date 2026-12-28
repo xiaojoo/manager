@@ -13,6 +13,7 @@ import {
   InboxOutlined,
   LeftOutlined,
   LineChartOutlined,
+  MoonOutlined,
   PauseCircleOutlined,
   PlayCircleOutlined,
   PlusOutlined,
@@ -20,6 +21,7 @@ import {
   ReloadOutlined,
   RightOutlined,
   SearchOutlined,
+  SunOutlined,
   TeamOutlined,
 } from '@ant-design/icons';
 import dayjs from 'dayjs';
@@ -135,6 +137,13 @@ export default function EmployeeWorkflowTopologyPage() {
   const [query, setQuery] = useState('');
   const [zoneFilter, setZoneFilter] = useState<ZoneKey>('all');
   const [paused, setPaused] = useState(false);
+  const [theme, setTheme] = useState<'light' | 'dark'>(() => {
+    try {
+      return window.localStorage.getItem('manager.topologyTheme') === 'dark' ? 'dark' : 'light';
+    } catch {
+      return 'light';
+    }
+  });
   const [dockCollapsed, setDockCollapsed] = useState(false);
   const [zoom, setZoom] = useState(0.86);
   const [offset, setOffset] = useState({ x: 0, y: 0 });
@@ -173,6 +182,14 @@ export default function EmployeeWorkflowTopologyPage() {
   const empListRef = useRef<HTMLDivElement | null>(null);
   const plotRef = useRef<HTMLDivElement | null>(null);
   const tipRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem('manager.topologyTheme', theme);
+    } catch {
+      /* 忽略本地存储不可用 */
+    }
+  }, [theme]);
 
   // 打开员工切换浮层时把当前选中的员工滚动到可见位置
   useEffect(() => {
@@ -942,7 +959,9 @@ export default function EmployeeWorkflowTopologyPage() {
   })();
 
   /* ------------------------------- 渲染 ------------------------------- */
-  const rootClass = ['topology-page', paused ? 'paused' : '', detail ? 'drawer-open' : ''].filter(Boolean).join(' ');
+  const rootClass = ['topology-page', paused ? 'paused' : '', detail ? 'drawer-open' : '', theme === 'dark' ? 'theme-dark' : '']
+    .filter(Boolean)
+    .join(' ');
 
   return (
     <div className={rootClass}>
@@ -1080,8 +1099,15 @@ export default function EmployeeWorkflowTopologyPage() {
           </div>
 
           <div className="spacer" />
-          <button type="button" className="ibtn" data-tip="搜索拓扑节点" aria-label="搜索" onClick={() => searchRef.current?.focus()}>
-            <SearchOutlined />
+          <button
+            type="button"
+            className={`ibtn theme-toggle${theme === 'dark' ? ' on' : ''}`}
+            data-tip={theme === 'dark' ? '切换浅色背景' : '切换深色背景'}
+            aria-label={theme === 'dark' ? '切换浅色背景' : '切换深色背景'}
+            aria-pressed={theme === 'dark'}
+            onClick={() => setTheme((value) => (value === 'dark' ? 'light' : 'dark'))}
+          >
+            {theme === 'dark' ? <SunOutlined /> : <MoonOutlined />}
           </button>
           <button
             type="button"
