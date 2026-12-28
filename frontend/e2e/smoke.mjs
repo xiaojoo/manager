@@ -203,23 +203,26 @@ async function main() {
       throw new Error(`粘贴图片文件名不正确：${pastedName}`);
     }
     await pastedChip.getByRole('button', { name: `预览 ${pastedName}` }).click();
-    const previewModal = page
-      .locator('.ant-modal:visible')
-      .filter({ has: page.locator('.attachment-preview-image img') })
-      .last();
-    await previewModal.waitFor({ state: 'visible', timeout: 5000 });
-    const previewLoaded = await previewModal
-      .locator('.attachment-preview-image img')
+    const imageViewer = page.locator('.image-viewer');
+    await imageViewer.waitFor({ state: 'visible', timeout: 5000 });
+    await expectText(imageViewer, pastedName);
+    const previewLoaded = await imageViewer
+      .locator('.image-viewer-image')
       .evaluate((img) => (img.complete ? img.naturalWidth > 0 : new Promise((resolve) => {
         img.addEventListener('load', () => resolve(true), { once: true });
         img.addEventListener('error', () => resolve(false), { once: true });
       })));
     if (!previewLoaded) throw new Error('粘贴图片预览未正常加载');
-    await previewModal.locator('.ant-modal-close').click();
-    await previewModal.waitFor({ state: 'hidden', timeout: 5000 });
+    await imageViewer.getByRole('button', { name: '放大' }).click();
+    await expectText(imageViewer, '125%');
+    await imageViewer.getByRole('button', { name: '旋转' }).click();
+    await imageViewer.getByRole('button', { name: '适应窗口' }).click();
+    await expectText(imageViewer, '100%');
+    await imageViewer.getByRole('button', { name: '关闭图片预览' }).click();
+    await imageViewer.waitFor({ state: 'hidden', timeout: 5000 });
     await pastedChip.getByRole('button', { name: `移除 ${pastedName}` }).click();
     await pastedChip.waitFor({ state: 'detached', timeout: 5000 });
-    ok('支持 Ctrl+V 粘贴剪贴板图片并弹窗预览');
+    ok('支持 Ctrl+V 粘贴剪贴板图片并以图片查看器预览');
 
     await modal.getByRole('button', { name: /创建草稿/ }).click();
     await drawer().waitFor({ state: 'visible' });

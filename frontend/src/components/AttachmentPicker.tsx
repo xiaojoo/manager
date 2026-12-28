@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { App, Button, Modal, Upload as AntUpload } from 'antd';
 import { DeleteOutlined, EyeOutlined, FileImageOutlined, FileTextOutlined, UploadOutlined } from '@ant-design/icons';
+import ImageViewer from './ImageViewer';
 
 const MAX_FILES = 10;
 const MAX_SIZE_BYTES = 20 * 1024 * 1024;
@@ -102,6 +103,15 @@ function extractClipboardFiles(clipboard: DataTransfer): File[] {
     .filter((item) => item.kind === 'file')
     .map((item) => item.getAsFile())
     .filter((file): file is File => file !== null);
+}
+
+function triggerBlobDownload(url: string, filename: string) {
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
 }
 
 export default function AttachmentPicker({ files, onChange, disabled, hint }: Props) {
@@ -240,19 +250,24 @@ export default function AttachmentPicker({ files, onChange, disabled, hint }: Pr
           </div>
         )}
       </div>
+      {preview?.mode === 'image' && (
+        <ImageViewer
+          open
+          src={preview.url}
+          title={preview.file.name}
+          onClose={() => setPreview(null)}
+          onDownload={() => triggerBlobDownload(preview.url, preview.file.name)}
+        />
+      )}
       <Modal
-        open={preview !== null}
+        open={preview?.mode === 'frame'}
         title={preview?.file.name}
         onCancel={() => setPreview(null)}
         footer={null}
-        width={preview?.mode === 'frame' ? 860 : 720}
+        width={860}
         destroyOnHidden
       >
-        {preview?.mode === 'image' ? (
-          <div className="attachment-preview-image">
-            <img src={preview.url} alt={preview.file.name} />
-          </div>
-        ) : preview ? (
+        {preview?.mode === 'frame' ? (
           <iframe className="attachment-preview-frame" title={preview.file.name} src={preview.url} />
         ) : null}
       </Modal>

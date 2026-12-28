@@ -9,6 +9,7 @@ import { attachmentApi } from '../api/endpoints';
 import { describeError } from '../api/http';
 import type { AttachmentResponse } from '../api/types';
 import { formatFileSize, isImageAttachment } from './AttachmentPicker';
+import ImageViewer from './ImageViewer';
 
 interface Props {
   attachments: AttachmentResponse[];
@@ -110,8 +111,17 @@ export default function AttachmentList({ attachments, compact, emptyText }: Prop
           );
         })}
       </div>
+      {preview?.mode === 'image' && (
+        <ImageViewer
+          open
+          src={preview.url}
+          title={preview.attachment.originalName}
+          onClose={() => setPreview(null)}
+          onDownload={() => void downloadAttachment(preview.attachment)}
+        />
+      )}
       <Modal
-        open={preview !== null}
+        open={preview?.mode === 'frame'}
         title={preview?.attachment.originalName}
         onCancel={() => setPreview(null)}
         footer={preview ? [
@@ -119,14 +129,10 @@ export default function AttachmentList({ attachments, compact, emptyText }: Prop
             下载
           </Button>,
         ] : null}
-        width={preview?.mode === 'frame' ? 860 : 720}
+        width={860}
         destroyOnHidden
       >
-        {preview?.mode === 'image' ? (
-          <div className="attachment-preview-image">
-            <img src={preview.url} alt={preview.attachment.originalName} />
-          </div>
-        ) : preview ? (
+        {preview?.mode === 'frame' ? (
           <iframe className="attachment-preview-frame" title={preview.attachment.originalName} src={preview.url} />
         ) : null}
       </Modal>
