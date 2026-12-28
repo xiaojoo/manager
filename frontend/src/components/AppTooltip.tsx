@@ -1,0 +1,226 @@
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import type { CSSProperties } from 'react';
+import { createPortal } from 'react-dom';
+
+type Placement = 'top' | 'bottom';
+
+interface TooltipState {
+  text: string;
+  anchor: HTMLElement;
+}
+
+interface TooltipCoords {
+  left: number;
+  top: number;
+  placement: Placement;
+  arrowX: number;
+}
+
+const SHOW_DELAY = 90;
+const GAP = 9;
+const MARGIN = 8;
+const MAX_WIDTH = 280;
+
+function findCandidate(
+  target: EventTarget | null,
+): { el: HTMLElement; text: string; native: boolean } | null {
+  if (!(target instanceof Element)) return null;
+  if (target.closest('.app-tooltip')) return null;
+  const tipEl = target.closest<HTMLElement>('[data-tip]');
+  const titled = target.closest<HTMLElement>('[title]');
+  const tipText = tipEl ? (tipEl.getAttribute('data-tip') ?? '').trim() : '';
+  const titleText = titled ? (titled.getAttribute('title') ?? '').trim() : '';
+  // 兜底接管组件库/运行时动态生成的 title：若它比外层 data-tip 更贴近指针，优先使用它
+  if (tipEl && tipText && titled && titleText && tipEl !== titled && tipEl.contains(titled)) {
+    return { el: titled, text: titleText, native: true };
+  }
+  if (tipEl && tipText) return { el: tipEl, text: tipText, native: false };
+  if (titled && titleText) return { el: titled, text: titleText, native: true };
+  return null;
+}
+
+/** 全站统一自绘气泡：悬停或键盘聚焦到 [data-tip] / 动态 title 时显示，Portal 到 body 避免被容器裁切。 */
+export default function AppTooltip() {
+  const [tip, setTip] = useState<TooltipState | null>(null);
+  const [coords, setCoords] = useState<TooltipCoords | null>(null);
+  const bubbleRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    let timer: number | null = null;
+    let activeEl: HTMLElement | null = null;
+    let nativeRec: { el: HTMLElement; title: string } | null = null;
+
+    const clearTimer = () => {
+      if (timer != null) {
+        window.clearTimeout(timer);
+        timer = null;
+      }
+    };
+
+    const restoreNative = () => {
+      if (!nativeRec) return;
+      const { el, title } = nativeRec;
+      nativeRec = null;
+      if (!el.isConnected) return;
+      if (el.getAttribute('data-tip-auto') === '1') {
+        el.removeAttribute('data-tip-auto');
+        el.removeAttribute('data-tip');
+      }
+      if (!el.hasAttribute('title')) el.setAttribute('title', title);
+    };
+
+    const dismiss = () => {
+      clearTimer();
+      restoreNative();
+      activeEl = null;
+      setTip(null);
+      setCoords(null);
+    };
+
+    const captureNative = (el: HTMLElement, text: string) => {
+      nativeRec = { el, title: text };
+      el.removeAttribute('title');
+      el.setAttribute('data-tip-auto', '1');
+      el.setAttribute('data-tip', text);
+    };
+
+    const show = (el: HTMLElement, text: string, native: boolean) => {
+      clearTimer();
+      restoreNative();
+      activeEl = el;
+      if (native) captureNative(el, text);
+      setTip(null);
+      setCoords(null);
+      timer = window.setTimeout(() => {
+        timer = null;
+        if (!el.isConnected) return;
+        setTip({ text, anchor: el });
+      }, SHOW_DELAY);
+    };
+
+    const onPointerOver = (event: PointerEvent) => {
+      if (event.pointerType === 'touch') return;
+      const found = findCandidate(event.target);
+      if (!found) {
+        if (activeEl && !(event.target instanceof Node && activeEl.contains(event.target))) {
+          dismiss();
+        }
+        return;
+      }
+      if (found.el === activeEl) return;
+      show(found.el, found.text, found.native);
+    };
+
+    const onPointerOut = (event: PointerEvent) => {
+      if (!activeEl) return;
+      if (event.target instanceof Node && event.target !== activeEl && !activeEl.contains(event.target)) return;
+      const related = event.relatedTarget;
+      if (related instanceof Node && activeEl.contains(related)) return;
+      dismiss();
+    };
+
+    const onFocusIn = (event: FocusEvent) => {
+      const target = event.target;
+      if (!(target instanceof HTMLElement)) return;
+      if (!target.matches(':focus-visible')) return;
+      const tipEl = target.closest<HTMLElement>('[data-tip]');
+      if (!tipEl) return;
+      const text = (tipEl.getAttribute('data-tip') ?? '').trim();
+      if (!text) return;
+      clearTimer();
+      restoreNative();
+      activeEl = tipEl;
+      setCoords(null);
+      setTip({ text, anchor: tipEl });
+    };
+
+    const onFocusOut = (event: FocusEvent) => {
+      if (!activeEl) return;
+      if (!(event.target instanceof Node) || (event.target !== activeEl && !activeEl.contains(event.target))) return;
+      const related = event.relatedTarget;
+      if (related instanceof Node && activeEl.contains(related)) return;
+      dismiss();
+    };
+
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') dismiss();
+    };
+
+    const onDismiss = () => dismiss();
+
+    document.addEventListener('pointerover', onPointerOver, true);
+    document.addEventListener('pointerout', onPointerOut, true);
+    document.addEventListener('pointerdown', onDismiss, true);
+    document.addEventListener('focusin', onFocusIn, true);
+    document.addEventListener('focusout', onFocusOut, true);
+    document.addEventListener('keydown', onKeyDown);
+    window.addEventListener('scroll', onDismiss, true);
+    window.addEventListener('wheel', onDismiss, { capture: true, passive: true });
+    window.addEventListener('resize', onDismiss);
+    return () => {
+      document.removeEventListener('pointerover', onPointerOver, true);
+      document.removeEventListener('pointerout', onPointerOut, true);
+      document.removeEventListener('pointerdown', onDismiss, true);
+      document.removeEventListener('focusin', onFocusIn, true);
+      document.removeEventListener('focusout', onFocusOut, true);
+      document.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('scroll', onDismiss, true);
+      window.removeEventListener('wheel', onDismiss, true);
+      window.removeEventListener('resize', onDismiss);
+      clearTimer();
+      restoreNative();
+    };
+  }, []);
+
+  useLayoutEffect(() => {
+    if (!tip || !bubbleRef.current) return;
+    const bubble = bubbleRef.current;
+    const rect = tip.anchor.getBoundingClientRect();
+    const bw = bubble.offsetWidth;
+    const bh = bubble.offsetHeight;
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    let placement: Placement = 'top';
+    let top = rect.top - bh - GAP;
+    if (top < MARGIN) {
+      placement = 'bottom';
+      top = rect.bottom + GAP;
+      if (top + bh > vh - MARGIN) {
+        const topSpace = rect.top - MARGIN;
+        const bottomSpace = vh - rect.bottom - MARGIN;
+        if (topSpace >= bottomSpace) {
+          placement = 'top';
+          top = Math.max(MARGIN, rect.top - bh - GAP);
+        } else {
+          placement = 'bottom';
+          top = Math.min(vh - bh - MARGIN, rect.bottom + GAP);
+        }
+      }
+    }
+    const left = Math.max(MARGIN, Math.min(rect.left + rect.width / 2 - bw / 2, vw - bw - MARGIN));
+    const arrowX = Math.max(12, Math.min(bw - 12, rect.left + rect.width / 2 - left));
+    setCoords({ left: Math.round(left), top: Math.round(top), placement, arrowX: Math.round(arrowX) });
+  }, [tip]);
+
+  if (!tip) return null;
+  const style = {
+    left: coords?.left ?? 0,
+    top: coords?.top ?? 0,
+    maxWidth: MAX_WIDTH,
+    visibility: coords ? 'visible' : 'hidden',
+    '--arrow-x': `${coords?.arrowX ?? 0}px`,
+  } as CSSProperties;
+
+  return createPortal(
+    <div
+      ref={bubbleRef}
+      className="app-tooltip"
+      role="tooltip"
+      data-placement={coords?.placement ?? 'top'}
+      style={style}
+    >
+      {tip.text}
+    </div>,
+    document.body,
+  );
+}

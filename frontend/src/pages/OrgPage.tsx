@@ -343,7 +343,7 @@ export default function OrgPage() {
             render: (v: string, record) => (
               <span>
                 {isOrgAdmin || isPlatformAdmin || record.id === me?.employeeId ? (
-                  <Link to={`/topology?employeeId=${record.id}`} title="查看员工工作流拓扑">{v}</Link>
+                  <Link to={`/topology?employeeId=${record.id}`} data-tip="查看员工工作流拓扑">{v}</Link>
                 ) : v}
                 {record.id === me?.employeeId && (
                   <Tag color="blue" style={{ marginLeft: 6 }}>

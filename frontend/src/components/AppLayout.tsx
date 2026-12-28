@@ -1,4 +1,4 @@
-import { Avatar, Layout, Menu, Select, Tooltip } from 'antd';
+import { Avatar, Layout, Menu, Select } from 'antd';
 import {
   AuditOutlined,
   ApartmentOutlined,
@@ -70,8 +70,7 @@ export default function AppLayout() {
           </div>
           <div className="header-right">
             <NotificationBell />
-            <Tooltip title="开发模式：切换员工号模拟登录，后端按该身份返回权限与数据">
-              <div className="user-chip">
+            <div className="user-chip" data-tip="开发模式：切换员工号模拟登录，后端按该身份返回权限与数据">
                 <Avatar size={28} style={{ background: 'linear-gradient(135deg,#3c7bf2,#1d55c4)', fontSize: 12 }}>
                   {me?.name?.slice(0, 1) ?? '?'}
                 </Avatar>
@@ -89,7 +88,6 @@ export default function AppLayout() {
                   }))}
                 />
               </div>
-            </Tooltip>
           </div>
         </Header>
         <Content className="app-content">

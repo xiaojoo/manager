@@ -6,6 +6,7 @@ import zhCN from 'antd/locale/zh_CN';
 import dayjs from 'dayjs';
 import 'dayjs/locale/zh-cn';
 import App from './App';
+import AppTooltip from './components/AppTooltip';
 import { AuthProvider } from './auth/AuthContext';
 import './styles/global.css';
 
@@ -41,6 +42,7 @@ createRoot(document.getElementById('root')!).render(
         <BrowserRouter>
           <AuthProvider>
             <App />
+            <AppTooltip />
           </AuthProvider>
         </BrowserRouter>
       </AntdApp>

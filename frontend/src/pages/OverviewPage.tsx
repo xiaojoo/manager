@@ -295,7 +295,7 @@ export default function OverviewPage() {
                       <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12.5, marginBottom: 4 }}>
                         <span>
                           {me?.employeeId === item.employeeId || me?.platformRoles.length ? (
-                            <Link to={`/topology?employeeId=${item.employeeId}`} title="查看员工工作流拓扑">
+                            <Link to={`/topology?employeeId=${item.employeeId}`} data-tip="查看员工工作流拓扑">
                               <strong>{item.name}</strong>
                             </Link>
                           ) : <strong>{item.name}</strong>}

@@ -395,7 +395,7 @@ async function main() {
     await ticks.first().waitFor({ state: 'visible', timeout: 10000 });
     if ((await ticks.count()) !== 14) throw new Error(`时间轴刻度应为 14 天，实际 ${await ticks.count()}`);
 
-    const releaseTick = page.locator('.ticks .tick[title*="发布"]').first();
+    const releaseTick = page.locator('.ticks .tick[data-tip*="发布"]').first();
     await releaseTick.click();
     await expectText(page.locator('.chip.time'), '时间');
     await expectText(page.locator('.tablecard .meta'), '筛选后');

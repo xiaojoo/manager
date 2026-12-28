@@ -974,7 +974,7 @@ export default function EmployeeWorkflowTopologyPage() {
               <button
                 type="button"
                 className={`hchip${empOpen ? ' on' : ''}`}
-                title="切换要查看的员工"
+                data-tip="切换要查看的员工"
                 aria-expanded={empOpen}
                 onClick={() => {
                   const next = !empOpen;
@@ -1037,7 +1037,7 @@ export default function EmployeeWorkflowTopologyPage() {
               )}
             </div>
           ) : (
-            <div className="hchip static" title="当前登录员工的工作流">
+            <div className="hchip static" data-tip="当前登录员工的工作流">
               <span className="hicon"><span className="topology-icon"><ApartmentOutlined /></span></span>
               <span className="hstack">
                 <span className="lab">当前员工</span>
@@ -1060,7 +1060,7 @@ export default function EmployeeWorkflowTopologyPage() {
             </div>
           )}
 
-          <span className="hchip static" title="后端实时连接 WSL Ubuntu 的 PostgreSQL 主库">
+          <span className="hchip static" data-tip="后端实时连接 WSL Ubuntu 的 PostgreSQL 主库">
             <span className="sdot" />
             <span className="hstack">
               <span className="lab">数据源</span>
@@ -1080,14 +1080,14 @@ export default function EmployeeWorkflowTopologyPage() {
           </div>
 
           <div className="spacer" />
-          <button type="button" className="ibtn" title="搜索拓扑节点" aria-label="搜索" onClick={() => searchRef.current?.focus()}>
+          <button type="button" className="ibtn" data-tip="搜索拓扑节点" aria-label="搜索" onClick={() => searchRef.current?.focus()}>
             <SearchOutlined />
           </button>
           <button
             type="button"
             className="ibtn"
             id="btnBell"
-            title={unread > 0 ? `通知（${unread} 条未读）` : '通知'}
+            data-tip={unread > 0 ? `通知（${unread} 条未读）` : '通知'}
             aria-label="通知"
             onClick={() => navigate('/overview')}
           >
@@ -1096,7 +1096,7 @@ export default function EmployeeWorkflowTopologyPage() {
           <button type="button" className="blackbtn" onClick={() => navigate('/requirements')}>
             <PlusOutlined /> 新建需求
           </button>
-          <div className="avatar" title={`${currentUser.name} · 返回平台总览`} onClick={() => navigate('/overview')}>
+          <div className="avatar" data-tip={`${currentUser.name} · 返回平台总览`} onClick={() => navigate('/overview')}>
             {currentUser.name.slice(0, 1)}
           </div>
         </header>
@@ -1126,7 +1126,7 @@ export default function EmployeeWorkflowTopologyPage() {
                   data-date={tick.date}
                   data-index={index}
                   className={`tick${tick.today ? ' now' : ''}${endpoint ? ' sel' : ''}${inside ? ' inr' : ''}`}
-                  title={tick.title}
+                  data-tip={tick.title}
                   aria-pressed={rangeIdx != null && index >= rangeIdx.a && index <= rangeIdx.b}
                   onClick={(event) => onTickKeyboard(event, index)}
                 >
@@ -1151,7 +1151,7 @@ export default function EmployeeWorkflowTopologyPage() {
             <button
               type="button"
               className={`ibtn${paused ? ' on' : ''}`}
-              title={paused ? '继续动效' : '暂停动效'}
+              data-tip={paused ? '继续动效' : '暂停动效'}
               aria-label={paused ? '继续动效' : '暂停动效'}
               onClick={() => setPaused((value) => !value)}
             >
@@ -1160,13 +1160,13 @@ export default function EmployeeWorkflowTopologyPage() {
             <button
               type="button"
               className="ibtn"
-              title="适配画布"
+              data-tip="适配画布"
               aria-label="适配画布"
               onClick={() => { fitFor(canvasSize, !!drill); toast('画布已适配视口'); }}
             >
               <FullscreenOutlined />
             </button>
-            <button type="button" className="ibtn" title="刷新数据" aria-label="刷新数据" onClick={onRefresh}>
+            <button type="button" className="ibtn" data-tip="刷新数据" aria-label="刷新数据" onClick={onRefresh}>
               <ReloadOutlined />
             </button>
           </div>
@@ -1184,20 +1184,20 @@ export default function EmployeeWorkflowTopologyPage() {
               onPointerCancel={endPan}
             >
               <aside className="rail" aria-label="主导航">
-                <button type="button" className="rbtn active" title="工作流拓扑（当前页）" aria-label="工作流拓扑">
+                <button type="button" className="rbtn active" data-tip="工作流拓扑（当前页）" aria-label="工作流拓扑">
                   <span className="topology-icon"><AppstoreOutlined /></span>
                 </button>
-                <button type="button" className="rbtn" title="需求收件箱" aria-label="需求收件箱" onClick={() => navigate('/requirements')}>
+                <button type="button" className="rbtn" data-tip="需求收件箱" aria-label="需求收件箱" onClick={() => navigate('/requirements')}>
                   {pendingTriage > 0 && <span className="dot" />}
                   <span className="topology-icon"><InboxOutlined /></span>
                 </button>
-                <button type="button" className="rbtn" title="项目与任务" aria-label="项目与任务" onClick={() => navigate('/projects')}>
+                <button type="button" className="rbtn" data-tip="项目与任务" aria-label="项目与任务" onClick={() => navigate('/projects')}>
                   <span className="topology-icon"><ProjectOutlined /></span>
                 </button>
-                <button type="button" className="rbtn" title="成员与权限" aria-label="成员与权限" onClick={() => navigate('/org')}>
+                <button type="button" className="rbtn" data-tip="成员与权限" aria-label="成员与权限" onClick={() => navigate('/org')}>
                   <span className="topology-icon"><TeamOutlined /></span>
                 </button>
-                <button type="button" className="rbtn" title="审计与监控" aria-label="审计与监控" onClick={() => navigate('/audit')}>
+                <button type="button" className="rbtn" data-tip="审计与监控" aria-label="审计与监控" onClick={() => navigate('/audit')}>
                   <span className="topology-icon"><LineChartOutlined /></span>
                 </button>
               </aside>
@@ -1233,7 +1233,7 @@ export default function EmployeeWorkflowTopologyPage() {
                       type="button"
                       className={`chip${taskOpen ? ' on' : ''}`}
                       disabled={tasks.length === 0}
-                      title="切换当前员工手上的任务"
+                      data-tip="切换当前员工手上的任务"
                       onClick={() => setTaskOpen((open) => !open)}
                     >
                       任务 <b>{tasks.length}</b> <span className="chev">▾</span>
@@ -1267,7 +1267,7 @@ export default function EmployeeWorkflowTopologyPage() {
                     <button
                       type="button"
                       className="chip time on"
-                      title="点击清除时间筛选"
+                      data-tip="点击清除时间筛选"
                       aria-label="清除时间筛选"
                       onClick={clearTimeRange}
                     >
@@ -1336,7 +1336,7 @@ export default function EmployeeWorkflowTopologyPage() {
                           data-card={card.id}
                           data-zone={card.zone}
                           aria-label={`${card.title}，${card.sub}`}
-                          title={card.tip ?? `${card.title} · ${card.sub}`}
+                          data-tip={card.tip ?? `${card.title} · ${card.sub}`}
                           className={classes}
                           style={card.style}
                           onClick={() => onCardClick(card)}
@@ -1369,7 +1369,7 @@ export default function EmployeeWorkflowTopologyPage() {
                             <button
                               type="button"
                               className="mini"
-                              title="下钻到下一级拓扑"
+                              data-tip="下钻到下一级拓扑"
                               onClick={(event) => {
                                 event.stopPropagation();
                                 doDrill(card.drill!);
@@ -1405,7 +1405,7 @@ export default function EmployeeWorkflowTopologyPage() {
                         data-card="shield"
                         style={{ left: model.shield.left, top: model.shield.top }}
                         aria-label={model.shield.label}
-                        title={model.shield.label}
+                        data-tip={model.shield.label}
                         onClick={() => {
                           setActiveCard('shield');
                           setDetail(model.shield!.target);
@@ -1437,7 +1437,7 @@ export default function EmployeeWorkflowTopologyPage() {
               )}
 
               <div className="minimap" onClick={(event) => event.stopPropagation()}>
-                <div className="mm" title="点击定位视口" onClick={onMinimapClick}>
+                <div className="mm" data-tip="点击定位视口" onClick={onMinimapClick}>
                   <div className="mm-stage">
                     {(model?.regions ?? []).map((region) => (
                       <i
@@ -1523,8 +1523,8 @@ export default function EmployeeWorkflowTopologyPage() {
                         <span className="meta">近 10 天 · 按创建日期 · 实时</span>
                       </div>
                       <div className="tools">
-                        <button type="button" title="刷新图表" onClick={onRefresh}><ReloadOutlined /></button>
-                        <button type="button" title="图表说明" onClick={() => toast('按近 10 天创建的需求统计；悬停柱内色块查看该优先级的具体数量，鼠标移开即隐藏')}>
+                        <button type="button" data-tip="刷新图表" onClick={onRefresh}><ReloadOutlined /></button>
+                        <button type="button" data-tip="图表说明" onClick={() => toast('按近 10 天创建的需求统计；悬停柱内色块查看该优先级的具体数量，鼠标移开即隐藏')}>
                           <EllipsisOutlined />
                         </button>
                       </div>
@@ -1603,7 +1603,6 @@ export default function EmployeeWorkflowTopologyPage() {
                                 id="throughput-tip"
                                 role="tooltip"
                                 ref={tipRef}
-                                title={`当日合计 ${tipTotal} 个`}
                                 style={{
                                   left: tipPos ? `${tipPos.left}px` : 0,
                                   top: tipPos ? `${tipPos.top}px` : 0,
@@ -1640,8 +1639,8 @@ export default function EmployeeWorkflowTopologyPage() {
                         </span>
                       </div>
                       <div className="tools">
-                        <button type="button" title="刷新" onClick={onRefresh}><ReloadOutlined /></button>
-                        <button type="button" title="展开" onClick={() => toast(`当前展示 ${workflow?.employee.name ?? ''} 的全部 ${tasks.length} 个关联任务`)}>
+                        <button type="button" data-tip="刷新" onClick={onRefresh}><ReloadOutlined /></button>
+                        <button type="button" data-tip="展开" onClick={() => toast(`当前展示 ${workflow?.employee.name ?? ''} 的全部 ${tasks.length} 个关联任务`)}>
                           <ExpandOutlined />
                         </button>
                       </div>
@@ -1670,7 +1669,7 @@ export default function EmployeeWorkflowTopologyPage() {
                               key={item.id}
                               data-task={item.id}
                               className={item.id === taskId ? 'on' : ''}
-                              title={`查看 #${item.id} ${item.title} 的拓扑`}
+                              data-tip={`查看 #${item.id} ${item.title} 的拓扑`}
                               onClick={() => selectTask(item.id)}
                             >
                               <td>
