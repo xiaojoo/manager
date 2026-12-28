@@ -70,6 +70,24 @@ public class TaskHallTask extends BaseEntity {
     @Column(name = "completed_at")
     private Instant completedAt;
 
+    @Column(name = "submission_note", length = 2000)
+    private String submissionNote;
+
+    @Column(name = "submitted_at")
+    private Instant submittedAt;
+
+    @Column(name = "review_note", length = 1000)
+    private String reviewNote;
+
+    @Column(name = "review_score")
+    private Integer reviewScore;
+
+    @Column(name = "reviewed_at")
+    private Instant reviewedAt;
+
+    @Column(name = "closed_at")
+    private Instant closedAt;
+
     protected TaskHallTask() {
     }
 
@@ -164,5 +182,57 @@ public class TaskHallTask extends BaseEntity {
 
     public Instant getCompletedAt() {
         return completedAt;
+    }
+
+    public String getSubmissionNote() {
+        return submissionNote;
+    }
+
+    public Instant getSubmittedAt() {
+        return submittedAt;
+    }
+
+    public String getReviewNote() {
+        return reviewNote;
+    }
+
+    public Integer getReviewScore() {
+        return reviewScore;
+    }
+
+    public Instant getReviewedAt() {
+        return reviewedAt;
+    }
+
+    public Instant getClosedAt() {
+        return closedAt;
+    }
+
+    public void submitDelivery(String note, Instant now) {
+        this.submissionNote = note;
+        this.submittedAt = now;
+        this.status = TaskStatus.SUBMITTED;
+    }
+
+    public void approveDelivery(int score, String note, Instant now) {
+        this.reviewScore = score;
+        this.reviewNote = note;
+        this.reviewedAt = now;
+        this.status = TaskStatus.APPROVED;
+    }
+
+    public void rejectDelivery() {
+        this.status = TaskStatus.CLAIMED;
+        this.submittedAt = null;
+        this.submissionNote = null;
+        this.reviewScore = null;
+        this.reviewNote = null;
+        this.reviewedAt = null;
+    }
+
+    public void close(Instant now) {
+        this.status = TaskStatus.DONE;
+        this.closedAt = now;
+        this.completedAt = now;
     }
 }

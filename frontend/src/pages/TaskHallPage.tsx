@@ -19,10 +19,13 @@ import {
   CheckCircleFilled,
   ClockCircleOutlined,
   CloseOutlined,
+  CloudUploadOutlined,
   CrownOutlined,
   FireOutlined,
   GiftOutlined,
+  HistoryOutlined,
   PlusOutlined,
+  RollbackOutlined,
   SearchOutlined,
   StarFilled,
   TeamOutlined,
@@ -30,7 +33,7 @@ import {
   TrophyOutlined,
   UserOutlined,
 } from '@ant-design/icons';
-import { taskHallApi } from '../api/endpoints';
+import { attachmentApi, taskHallApi } from '../api/endpoints';
 import { describeError } from '../api/http';
 import type {
   TaskHallCategory,
@@ -39,15 +42,18 @@ import type {
   TaskHallTaskResponse,
 } from '../api/types';
 import { useAuth } from '../auth/AuthContext';
+import AttachmentList from '../components/AttachmentList';
+import AttachmentPicker from '../components/AttachmentPicker';
 import { formatDate } from '../ui/meta';
 import '../styles/task-hall.css';
 
-type FilterKey = 'ALL' | 'OPEN' | 'MINE' | 'DONE';
+type FilterKey = 'ALL' | 'OPEN' | 'MINE' | 'ISSUED' | 'DONE';
 
 const FILTERS: Array<{ key: FilterKey; label: string }> = [
   { key: 'ALL', label: '全部悬赏' },
   { key: 'OPEN', label: '可接榜' },
   { key: 'MINE', label: '我的接榜' },
+  { key: 'ISSUED', label: '我的发榜' },
   { key: 'DONE', label: '已结榜' },
 ];
 
@@ -89,8 +95,32 @@ function deadlineText(task: TaskHallTaskResponse) {
   return `余 ${task.remainingDays} 天`;
 }
 
+function formatDateTime(value: string | null) {
+  if (!value) return '';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+function cardActionText(task: TaskHallTaskResponse) {
+  if (task.status === 'CLAIMED' && task.claimedByMe) return '提交交付';
+  if (task.status === 'SUBMITTED' && task.issuedByMe) return '去审批';
+  if (task.status === 'APPROVED' && task.issuedByMe) return '关闭悬赏';
+  return '查看详情';
+}
+
+function claimerStateText(task: TaskHallTaskResponse) {
+  if (task.status === 'SUBMITTED') return task.claimedByMe ? '你已提交交付' : `${task.claimerName} 已提交交付`;
+  if (task.status === 'APPROVED') {
+    return `已通过审批${task.reviewScore != null ? ` · ${task.reviewScore} 分` : ''}`;
+  }
+  if (task.status === 'DONE') return task.claimedByMe ? '你已完成结榜' : `${task.claimerName} 已结榜`;
+  return task.claimedByMe ? '你已接榜' : `${task.claimerName} 已接榜`;
+}
+
 export default function TaskHallPage() {
-  const { message } = App.useApp();
+  const { message, modal } = App.useApp();
   const { me, version } = useAuth();
   const [data, setData] = useState<TaskHallOverviewResponse | null>(null);
   const [loading, setLoading] = useState(true);
@@ -102,6 +132,14 @@ export default function TaskHallPage() {
   const [claiming, setClaiming] = useState(false);
   const [publishOpen, setPublishOpen] = useState(false);
   const [publishing, setPublishing] = useState(false);
+  const [submitOpen, setSubmitOpen] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [submitNote, setSubmitNote] = useState('');
+  const [submitFiles, setSubmitFiles] = useState<File[]>([]);
+  const [reviewMode, setReviewMode] = useState<'approve' | 'reject' | null>(null);
+  const [reviewing, setReviewing] = useState(false);
+  const [reviewScore, setReviewScore] = useState<number>(90);
+  const [reviewNote, setReviewNote] = useState('');
   const [page, setPage] = useState(1);
   const [columns, setColumns] = useState(3);
   const gridAreaRef = useRef<HTMLDivElement | null>(null);
@@ -169,6 +207,7 @@ export default function TaskHallPage() {
       ALL: tasks.length,
       OPEN: tasks.filter((t) => t.status === 'OPEN').length,
       MINE: tasks.filter((t) => t.claimedByMe).length,
+      ISSUED: tasks.filter((t) => t.issuedByMe).length,
       DONE: tasks.filter((t) => t.status === 'DONE').length,
     };
   }, [data]);
@@ -178,10 +217,11 @@ export default function TaskHallPage() {
     return (data?.tasks ?? []).filter((task) => {
       if (filter === 'OPEN' && task.status !== 'OPEN') return false;
       if (filter === 'MINE' && !task.claimedByMe) return false;
+      if (filter === 'ISSUED' && !task.issuedByMe) return false;
       if (filter === 'DONE' && task.status !== 'DONE') return false;
       if (category !== 'ALL' && task.category !== category) return false;
       if (q) {
-        const haystack = `${task.title} ${task.summary} ${task.description} ${task.issuerName}`.toLowerCase();
+        const haystack = `${task.title} ${task.summary} ${task.description} ${task.issuerName} ${task.submissionNote ?? ''} ${task.reviewNote ?? ''}`.toLowerCase();
         if (!haystack.includes(q)) return false;
       }
       return true;
@@ -256,6 +296,88 @@ export default function TaskHallPage() {
     } finally {
       setClaiming(false);
     }
+  };
+
+  const openSubmitModal = () => {
+    setSubmitNote('');
+    setSubmitFiles([]);
+    setSubmitOpen(true);
+  };
+
+  const handleSubmitDelivery = async (task: TaskHallTaskResponse) => {
+    const note = submitNote.trim();
+    if (!note) {
+      message.warning('请填写交付说明');
+      return;
+    }
+    setSubmitting(true);
+    try {
+      const attachmentIds: number[] = [];
+      for (const file of submitFiles) {
+        const uploaded = await attachmentApi.upload(file, 'TASK_HALL');
+        attachmentIds.push(uploaded.id);
+      }
+      const updated = await taskHallApi.submit(task.id, { note, attachmentIds });
+      setSubmitOpen(false);
+      setSubmitNote('');
+      setSubmitFiles([]);
+      await load(false);
+      setDetailId(updated.id);
+      message.success('交付已提交，等待发榜人审批');
+    } catch (err) {
+      message.error(describeError(err));
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const openReviewModal = (mode: 'approve' | 'reject') => {
+    setReviewScore(90);
+    setReviewNote('');
+    setReviewMode(mode);
+  };
+
+  const handleReview = async (task: TaskHallTaskResponse) => {
+    if (!reviewMode) return;
+    if (reviewMode === 'reject' && !reviewNote.trim()) {
+      message.warning('请填写退回原因');
+      return;
+    }
+    setReviewing(true);
+    try {
+      const updated = reviewMode === 'approve'
+        ? await taskHallApi.approve(task.id, { score: reviewScore, note: reviewNote.trim() || undefined })
+        : await taskHallApi.reject(task.id, { note: reviewNote.trim() });
+      setReviewMode(null);
+      await load(false);
+      setDetailId(updated.id);
+      message.success(reviewMode === 'approve' ? '审批通过，评分已记录' : '已退回修改，等待接榜人重新提交');
+    } catch (err) {
+      message.error(describeError(err));
+      await load(false);
+    } finally {
+      setReviewing(false);
+    }
+  };
+
+  const handleCloseTask = (task: TaskHallTaskResponse) => {
+    modal.confirm({
+      title: '关闭悬赏',
+      content: `确认关闭「${task.title}」？关闭后将结榜，并向 ${task.claimerName ?? '接榜人'} 发放 ${task.rewardPoints} 功勋。`,
+      okText: '确认关闭',
+      cancelText: '取消',
+      onOk: async () => {
+        try {
+          const updated = await taskHallApi.close(task.id);
+          await load(false);
+          setDetailId(updated.id);
+          message.success('悬赏已关闭并结榜');
+        } catch (err) {
+          message.error(describeError(err));
+          await load(false);
+        }
+      },
+    });
   };
 
   return (
@@ -401,7 +523,13 @@ export default function TaskHallPage() {
             <div className="hall-empty glass-card">
               <Empty
                 image={Empty.PRESENTED_IMAGE_SIMPLE}
-                description={filter === 'MINE' ? '尚未接榜，去挑一桩悬赏试试身手' : '暂无符合条件的悬赏'}
+                description={
+                  filter === 'MINE'
+                    ? '尚未接榜，去挑一桩悬赏试试身手'
+                    : filter === 'ISSUED'
+                      ? '尚未发榜，点右上角「发榜」发布一桩悬赏'
+                      : '暂无符合条件的悬赏'
+                }
               />
             </div>
           ) : (
@@ -454,14 +582,14 @@ export default function TaskHallPage() {
                       {task.rewardTitle && <span className="hall-reward-title">{task.rewardTitle}</span>}
                     </div>
                     <span className="hall-card-enter">
-                      {task.status === 'OPEN' ? '查看详情' : task.claimedByMe ? '我的接榜' : '查看详情'}
+                      {cardActionText(task)}
                       <ArrowRightOutlined />
                     </span>
                   </div>
-                  {(task.status === 'CLAIMED' || task.status === 'DONE') && task.claimerName && (
+                  {task.status !== 'OPEN' && task.claimerName && (
                     <div className="hall-card-claimer">
                       {task.claimedByMe ? <CheckCircleFilled /> : <UserOutlined />}
-                      {task.claimedByMe ? '你已接榜' : `${task.claimerName} 已接榜`}
+                      {claimerStateText(task)}
                     </div>
                   )}
                 </article>
@@ -727,6 +855,43 @@ export default function TaskHallPage() {
                 </ol>
               </section>
 
+              {detailTask.submissionNote && (
+                <section className="hall-detail-section">
+                  <h3>交付说明</h3>
+                  <p className="hall-delivery-note">{detailTask.submissionNote}</p>
+                  {detailTask.submittedAt && (
+                    <div className="hall-delivery-time">
+                      <ClockCircleOutlined /> 提交于 {formatDateTime(detailTask.submittedAt)}
+                    </div>
+                  )}
+                </section>
+              )}
+
+              {detailTask.status !== 'OPEN' && (
+                <section className="hall-detail-section">
+                  <h3>交付附件</h3>
+                  <AttachmentList attachments={detailTask.attachments} emptyText="暂未提交交付附件" />
+                </section>
+              )}
+
+              {detailTask.reviewScore != null && (
+                <section className="hall-detail-section">
+                  <h3>发榜人审批</h3>
+                  <div className="hall-review-card">
+                    <div className="hall-review-score">
+                      <span>评分</span>
+                      <b>{detailTask.reviewScore}<small>分</small></b>
+                    </div>
+                    <div className="hall-review-info">
+                      {detailTask.reviewNote
+                        ? <p>{detailTask.reviewNote}</p>
+                        : <p className="muted">发榜人未填写评语</p>}
+                      {detailTask.reviewedAt && <span>审批于 {formatDateTime(detailTask.reviewedAt)}</span>}
+                    </div>
+                  </div>
+                </section>
+              )}
+
               <section className="hall-detail-section">
                 <h3>悬赏令牌</h3>
                 <div className="hall-meta-grid">
@@ -742,14 +907,62 @@ export default function TaskHallPage() {
                 </div>
               </section>
 
+              <section className="hall-detail-section">
+                <h3><HistoryOutlined /> 悬赏动态</h3>
+                {detailTask.events.length === 0 ? (
+                  <div className="hall-events-empty">暂无交互动态</div>
+                ) : (
+                  <ol className="hall-events">
+                    {detailTask.events.map((event) => (
+                      <li key={event.id} className={`hall-event type-${event.type.toLowerCase()}`}>
+                        <span className="hall-event-dot" />
+                        <div className="hall-event-main">
+                          <div className="hall-event-head">
+                            <b>{event.typeLabel}</b>
+                            <span className="hall-event-actor">{event.actorName}</span>
+                            <time>{formatDateTime(event.createdAt)}</time>
+                          </div>
+                          <p className="hall-event-content">{event.content}</p>
+                        </div>
+                      </li>
+                    ))}
+                  </ol>
+                )}
+              </section>
+
               {detailTask.issuedByMe && detailTask.status === 'OPEN' && (
                 <div className="hall-issued-note">
                   <TeamOutlined /> 这是你发布的悬赏，等待其他道友接榜；不能接自己发布的悬赏。
                 </div>
               )}
+              {detailTask.issuedByMe && detailTask.status === 'SUBMITTED' && (
+                <div className="hall-issued-note">
+                  <HistoryOutlined /> 接榜人已提交交付，请查看交付说明与附件并审批评分。
+                </div>
+              )}
+              {detailTask.issuedByMe && detailTask.status === 'APPROVED' && (
+                <div className="hall-issued-note">
+                  <CheckCircleFilled /> 审批已通过，点击下方「关闭悬赏」结榜并向接榜人发放功勋。
+                </div>
+              )}
               {detailTask.claimedByMe && detailTask.status === 'CLAIMED' && (
                 <div className="hall-claimed-note">
-                  <CheckCircleFilled /> 你已接下此榜，请按试炼要求推进并静候结榜。
+                  <CheckCircleFilled /> 你已接下此榜，完成后可在下方上传交付说明与附件并提交审批。
+                </div>
+              )}
+              {detailTask.claimedByMe && detailTask.status === 'SUBMITTED' && (
+                <div className="hall-claimed-note">
+                  <ClockCircleOutlined /> 交付已提交，等待发榜人审批评分。
+                </div>
+              )}
+              {detailTask.claimedByMe && detailTask.status === 'APPROVED' && (
+                <div className="hall-claimed-note">
+                  <CheckCircleFilled /> 发榜人已审批通过，等待发榜人关闭悬赏后结榜并发放功勋。
+                </div>
+              )}
+              {detailTask.claimedByMe && detailTask.status === 'DONE' && (
+                <div className="hall-claimed-note">
+                  <CheckCircleFilled /> 悬赏已结榜，功勋已发放到你的天骄榜战绩。
                 </div>
               )}
             </div>
@@ -770,10 +983,52 @@ export default function TaskHallPage() {
               {detailTask.status === 'OPEN' && detailTask.issuedByMe && (
                 <Button size="large" disabled>我发布的悬赏</Button>
               )}
-              {detailTask.status === 'CLAIMED' && (
-                <Button size="large" disabled>
-                  {detailTask.claimedByMe ? '已接榜 · 进行中' : `已被 ${detailTask.claimerName ?? '其他道友'} 接榜`}
+              {detailTask.status === 'CLAIMED' && detailTask.claimedByMe && (
+                <Button
+                  type="primary"
+                  size="large"
+                  className="hall-claim-btn"
+                  icon={<CloudUploadOutlined />}
+                  onClick={openSubmitModal}
+                >
+                  上传交付并提交
                 </Button>
+              )}
+              {detailTask.status === 'CLAIMED' && !detailTask.claimedByMe && (
+                <Button size="large" disabled>
+                  {detailTask.issuedByMe ? '等待接榜人提交交付' : '进行中'}
+                </Button>
+              )}
+              {detailTask.status === 'SUBMITTED' && detailTask.issuedByMe && (
+                <>
+                  <Button size="large" icon={<RollbackOutlined />} onClick={() => openReviewModal('reject')}>
+                    退回修改
+                  </Button>
+                  <Button
+                    type="primary"
+                    size="large"
+                    className="hall-claim-btn"
+                    onClick={() => openReviewModal('approve')}
+                  >
+                    审批通过
+                  </Button>
+                </>
+              )}
+              {detailTask.status === 'SUBMITTED' && !detailTask.issuedByMe && (
+                <Button size="large" disabled>已提交 · 待审批</Button>
+              )}
+              {detailTask.status === 'APPROVED' && detailTask.issuedByMe && (
+                <Button
+                  type="primary"
+                  size="large"
+                  className="hall-claim-btn"
+                  onClick={() => handleCloseTask(detailTask)}
+                >
+                  关闭悬赏
+                </Button>
+              )}
+              {detailTask.status === 'APPROVED' && !detailTask.issuedByMe && (
+                <Button size="large" disabled>等待发榜人关闭</Button>
               )}
               {detailTask.status === 'DONE' && (
                 <Button size="large" disabled>已结榜</Button>
@@ -782,6 +1037,100 @@ export default function TaskHallPage() {
           </div>
         )}
       </Drawer>
+
+      <Modal
+        open={submitOpen}
+        title="上传交付并提交"
+        onCancel={() => { if (!submitting) setSubmitOpen(false); }}
+        onOk={() => { if (detailTask) void handleSubmitDelivery(detailTask); }}
+        confirmLoading={submitting}
+        okText="提交审批"
+        cancelText="取消"
+        width={540}
+        destroyOnHidden
+        rootClassName="hall-action-modal"
+        okButtonProps={{ className: 'hall-publish-submit' }}
+      >
+        <div className="hall-action-form">
+          <div className="hall-action-hint">
+            <CloudUploadOutlined /> 填写交付说明并可上传附件，提交后由发榜人审批评分；交付内容对所有同事可见。
+          </div>
+          <label className="hall-action-label" htmlFor="hall-submit-note">交付说明 <em>*</em></label>
+          <TextArea
+            id="hall-submit-note"
+            rows={4}
+            maxLength={2000}
+            showCount
+            value={submitNote}
+            disabled={submitting}
+            onChange={(e) => setSubmitNote(e.target.value)}
+            placeholder="说明完成情况、交付物位置与验收方式"
+          />
+          <label className="hall-action-label">交付附件（可选）</label>
+          <AttachmentPicker
+            files={submitFiles}
+            onChange={setSubmitFiles}
+            disabled={submitting}
+            hint="支持图片/常用文档，单个不超过 20MB，最多 10 个，提交后全员可下载"
+          />
+        </div>
+      </Modal>
+
+      <Modal
+        open={reviewMode !== null}
+        title={reviewMode === 'approve' ? '审批通过 · 评分' : '退回修改'}
+        onCancel={() => { if (!reviewing) setReviewMode(null); }}
+        onOk={() => { if (detailTask) void handleReview(detailTask); }}
+        confirmLoading={reviewing}
+        okText={reviewMode === 'approve' ? '确认通过' : '确认退回'}
+        cancelText="取消"
+        width={480}
+        destroyOnHidden
+        rootClassName="hall-action-modal"
+        okButtonProps={{
+          className: reviewMode === 'approve' ? 'hall-publish-submit' : undefined,
+          danger: reviewMode === 'reject',
+        }}
+      >
+        {reviewMode && (
+          <div className="hall-action-form">
+            <div className="hall-action-hint">
+              {reviewMode === 'approve'
+                ? '通过审批并记录评分，之后可关闭悬赏并向接榜人发放功勋。'
+                : '退回后接榜人可修改交付说明并重新提交。'}
+            </div>
+            {reviewMode === 'approve' && (
+              <>
+                <label className="hall-action-label" htmlFor="hall-review-score">评分（1-100） <em>*</em></label>
+                <InputNumber
+                  id="hall-review-score"
+                  min={1}
+                  max={100}
+                  precision={0}
+                  value={reviewScore}
+                  disabled={reviewing}
+                  onChange={(value) => setReviewScore(typeof value === 'number' ? value : 90)}
+                  style={{ width: '100%' }}
+                  suffix="分"
+                />
+              </>
+            )}
+            <label className="hall-action-label hall-action-label-gap" htmlFor="hall-review-note">
+              {reviewMode === 'approve' ? '审批评语（可选）' : '退回原因'} {reviewMode === 'reject' && <em>*</em>}
+            </label>
+            <TextArea
+              id="hall-review-note"
+              rows={3}
+              maxLength={1000}
+              showCount
+              value={reviewNote}
+              disabled={reviewing}
+              onChange={(e) => setReviewNote(e.target.value)}
+              placeholder={reviewMode === 'approve' ? '给接榜人的评价与建议' : '说明需要修改或补充的内容'}
+            />
+          </div>
+        )}
+      </Modal>
     </div>
   );
 }

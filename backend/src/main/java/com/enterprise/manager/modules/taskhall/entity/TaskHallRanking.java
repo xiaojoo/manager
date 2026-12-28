@@ -55,4 +55,10 @@ public class TaskHallRanking extends BaseEntity {
     public String getHonorTitle() {
         return honorTitle;
     }
+
+    /** 悬赏结榜时发放功勋并累计结榜数。 */
+    public void award(int rewardPoints) {
+        this.points += rewardPoints;
+        this.completedTasks += 1;
+    }
 }

@@ -17,6 +17,9 @@ public interface AttachmentApi {
     void bindToAcceptance(List<Long> attachmentIds, Long requirementId, Long acceptanceRecordId,
                           Long projectId, Long actorEmployeeId);
 
+    /** 将任务大厅交付说明的附件绑定到悬赏任务上（全员可下载）。 */
+    void bindToTaskHall(List<Long> attachmentIds, Long taskHallTaskId, Long actorEmployeeId);
+
     /** 查询项目资料附件。 */
     List<AttachmentResponse> listForProject(Long projectId);
 
@@ -25,4 +28,7 @@ public interface AttachmentApi {
 
     /** 按验收记录批量查询验收附件，结果按验收记录 ID 分组。 */
     Map<Long, List<AttachmentResponse>> listForAcceptanceRecords(Collection<Long> acceptanceRecordIds);
+
+    /** 查询任务大厅悬赏交付附件。 */
+    List<AttachmentResponse> listForTaskHall(Long taskHallTaskId);
 }

@@ -14,4 +14,6 @@ public interface AttachmentRepository extends JpaRepository<Attachment, Long> {
     List<Attachment> findByRequirementIdAndScopeOrderByCreatedAtAscIdAsc(Long requirementId, AttachmentScope scope);
 
     List<Attachment> findByAcceptanceRecordIdInOrderByCreatedAtAscIdAsc(Collection<Long> acceptanceRecordIds);
+
+    List<Attachment> findByTaskHallTaskIdAndScopeOrderByCreatedAtAscIdAsc(Long taskHallTaskId, AttachmentScope scope);
 }

@@ -178,7 +178,7 @@ export interface RequirementSummaryResponse {
   completedAt: string | null;
 }
 
-export type AttachmentScope = 'PROJECT' | 'REQUIREMENT' | 'ACCEPTANCE';
+export type AttachmentScope = 'PROJECT' | 'REQUIREMENT' | 'ACCEPTANCE' | 'TASK_HALL';
 export type AttachmentKind = 'IMAGE' | 'DOCUMENT';
 
 export interface AttachmentResponse {
@@ -478,9 +478,33 @@ export interface HrWorkflowEventNode {
   occurredAt: string;
 }
 
-export type TaskHallStatus = 'OPEN' | 'CLAIMED' | 'DONE';
+export type TaskHallStatus = 'OPEN' | 'CLAIMED' | 'SUBMITTED' | 'APPROVED' | 'DONE';
 export type TaskHallRarity = 'TIAN' | 'DI' | 'XUAN' | 'HUANG';
 export type TaskHallCategory = 'ENGINEERING' | 'TESTING' | 'OPERATIONS' | 'DATA' | 'DOCUMENTATION' | 'DESIGN';
+
+export interface TaskHallEventResponse {
+  id: number;
+  type: 'PUBLISH' | 'CLAIM' | 'SUBMIT' | 'APPROVE' | 'REJECT' | 'CLOSE';
+  typeLabel: string;
+  actorId: number | null;
+  actorName: string;
+  content: string;
+  createdAt: string;
+}
+
+export interface TaskHallSubmitPayload {
+  note: string;
+  attachmentIds: number[];
+}
+
+export interface TaskHallApprovePayload {
+  score: number;
+  note?: string;
+}
+
+export interface TaskHallRejectPayload {
+  note: string;
+}
 
 export interface TaskHallCreatePayload {
   title: string;
@@ -518,6 +542,14 @@ export interface TaskHallTaskResponse {
   claimedByMe: boolean;
   claimable: boolean;
   issuedByMe: boolean;
+  submissionNote: string | null;
+  submittedAt: string | null;
+  reviewNote: string | null;
+  reviewScore: number | null;
+  reviewedAt: string | null;
+  closedAt: string | null;
+  attachments: AttachmentResponse[];
+  events: TaskHallEventResponse[];
 }
 
 export interface TaskHallRankingResponse {

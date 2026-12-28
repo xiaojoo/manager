@@ -1,8 +1,11 @@
 package com.enterprise.manager.modules.taskhall.controller;
 
 import com.enterprise.manager.common.api.ApiResponse;
+import com.enterprise.manager.modules.taskhall.dto.TaskHallApproveRequest;
 import com.enterprise.manager.modules.taskhall.dto.TaskHallCreateRequest;
 import com.enterprise.manager.modules.taskhall.dto.TaskHallOverviewResponse;
+import com.enterprise.manager.modules.taskhall.dto.TaskHallRejectRequest;
+import com.enterprise.manager.modules.taskhall.dto.TaskHallSubmitRequest;
 import com.enterprise.manager.modules.taskhall.dto.TaskHallTaskResponse;
 import com.enterprise.manager.modules.taskhall.service.TaskHallService;
 import com.enterprise.manager.security.CurrentUserProvider;
@@ -44,5 +47,28 @@ public class TaskHallController {
     @PostMapping("/tasks/{id}/claim")
     public ApiResponse<TaskHallTaskResponse> claim(@PathVariable("id") Long id) {
         return ApiResponse.ok(taskHallService.claim(id, currentUserProvider.require()));
+    }
+
+    @PostMapping("/tasks/{id}/submit")
+    public ApiResponse<TaskHallTaskResponse> submit(@PathVariable("id") Long id,
+                                                    @Valid @RequestBody TaskHallSubmitRequest request) {
+        return ApiResponse.ok(taskHallService.submit(id, request, currentUserProvider.require()));
+    }
+
+    @PostMapping("/tasks/{id}/approve")
+    public ApiResponse<TaskHallTaskResponse> approve(@PathVariable("id") Long id,
+                                                     @Valid @RequestBody TaskHallApproveRequest request) {
+        return ApiResponse.ok(taskHallService.approve(id, request, currentUserProvider.require()));
+    }
+
+    @PostMapping("/tasks/{id}/reject")
+    public ApiResponse<TaskHallTaskResponse> reject(@PathVariable("id") Long id,
+                                                    @Valid @RequestBody TaskHallRejectRequest request) {
+        return ApiResponse.ok(taskHallService.reject(id, request, currentUserProvider.require()));
+    }
+
+    @PostMapping("/tasks/{id}/close")
+    public ApiResponse<TaskHallTaskResponse> close(@PathVariable("id") Long id) {
+        return ApiResponse.ok(taskHallService.close(id, currentUserProvider.require()));
     }
 }

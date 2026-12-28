@@ -1,5 +1,7 @@
 package com.enterprise.manager.modules.taskhall.dto;
 
+import com.enterprise.manager.modules.attachment.api.AttachmentResponse;
+
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
@@ -28,5 +30,13 @@ public record TaskHallTaskResponse(
         Instant completedAt,
         boolean claimedByMe,
         boolean claimable,
-        boolean issuedByMe) {
+        boolean issuedByMe,
+        String submissionNote,
+        Instant submittedAt,
+        String reviewNote,
+        Integer reviewScore,
+        Instant reviewedAt,
+        Instant closedAt,
+        List<AttachmentResponse> attachments,
+        List<TaskHallEventResponse> events) {
 }

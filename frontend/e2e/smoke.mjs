@@ -1030,7 +1030,7 @@ async function main() {
     await expectText(hallDrawer, '试炼要求');
     await hallDrawer.locator('.hall-claim-btn').click();
     await hallDrawer.locator('.hall-claimed-note').waitFor({ state: 'visible', timeout: 8000 });
-    await expectText(hallDrawer.locator('.hall-drawer-footer'), '已接榜');
+    await expectText(hallDrawer.locator('.hall-drawer-footer'), '上传交付并提交');
     await shot('21-task-hall-detail.png');
     await hallDrawer.locator('.hall-drawer-close').click();
     await hallDrawer.waitFor({ state: 'hidden', timeout: 5000 });
@@ -1093,6 +1093,143 @@ async function main() {
     await expectText(publishedCard.locator('.hall-card-issuer'), '张伟');
     await shot('23-task-hall-after-publish.png');
     ok('普通员工发榜成功，详情与可接榜列表正确回显且不能接自己的悬赏');
+  });
+
+  await step('任务大厅悬赏全流程：接榜交付、退回重提、审批评分、全员下载与关榜发功勋', async () => {
+    const wfTitle = `E2E 悬赏流转 ${Date.now().toString().slice(-6)}`;
+    const hallDrawer = page.locator('.hall-drawer-content');
+    const actionModal = page.locator('.hall-action-modal .ant-modal:visible').last();
+
+    // 张伟发榜
+    await page.locator('.hall-publish-btn').click();
+    const publishModal = page.locator('.hall-publish-modal .ant-modal');
+    await publishModal.waitFor({ state: 'visible', timeout: 5000 });
+    await publishModal.locator('#title').fill(wfTitle);
+    await publishModal.locator('#summary').fill('验证接榜交付、审批、评分与关榜发功勋的端到端悬赏。');
+    await publishModal.locator('#description').fill('接榜人可上传交付说明与附件，发榜人审批评分后关闭悬赏。');
+    await publishModal.locator('#requirements').fill('完成改造并上传交付说明\n等待发榜人审批评分');
+    await publishModal.locator('.hall-publish-submit').click();
+    await hallDrawer.waitFor({ state: 'visible', timeout: 8000 });
+    await expectText(hallDrawer, wfTitle);
+    await hallDrawer.locator('.hall-drawer-close').click();
+    await hallDrawer.waitFor({ state: 'hidden', timeout: 5000 });
+
+    const openTaskFor = async (employeeNo) => {
+      await switchUser(employeeNo);
+      await page.goto(`${BASE}/task-hall`, { waitUntil: 'networkidle' });
+      await page.locator('.hall-search input').fill(wfTitle);
+      const card = page.locator('.hall-card:not(.hall-card-skeleton)').filter({ hasText: wfTitle }).first();
+      await card.waitFor({ state: 'visible', timeout: 8000 });
+      await card.click();
+      await hallDrawer.waitFor({ state: 'visible', timeout: 5000 });
+      await expectText(hallDrawer, wfTitle);
+    };
+
+    // 李娜接榜并上传交付说明与附件
+    await openTaskFor('LINA');
+    await hallDrawer.locator('.hall-claim-btn').click();
+    await hallDrawer.locator('.hall-claimed-note').filter({ hasText: '你已接下此榜' }).waitFor({ state: 'visible', timeout: 8000 });
+    await expectText(hallDrawer.locator('.hall-drawer-footer'), '上传交付并提交');
+    await hallDrawer.locator('.hall-drawer-footer .hall-claim-btn').click();
+    await actionModal.waitFor({ state: 'visible', timeout: 5000 });
+    await actionModal.locator('#hall-submit-note').fill('已完成专项改造并整理验收记录，请发榜人审阅。');
+    await actionModal.locator('input[type="file"]').setInputFiles({
+      name: '交付说明.txt',
+      mimeType: 'text/plain',
+      buffer: Buffer.from('E2E 交付附件内容', 'utf-8'),
+    });
+    await actionModal.locator('.attachment-chip-name').filter({ hasText: '交付说明.txt' }).waitFor({ state: 'visible', timeout: 5000 });
+    await actionModal.locator('.ant-modal-footer .ant-btn-primary').click();
+    await actionModal.waitFor({ state: 'hidden', timeout: 10000 });
+    await expectText(hallDrawer, '交付说明');
+    await expectText(hallDrawer, '已完成专项改造并整理验收记录');
+    await expectText(hallDrawer, '交付说明.txt');
+    await expectText(hallDrawer.locator('.hall-events'), '提交交付');
+    await expectText(hallDrawer.locator('.hall-drawer-footer'), '已提交 · 待审批');
+    await shot('24-task-hall-submitted.png');
+    await hallDrawer.locator('.hall-drawer-close').click();
+    await hallDrawer.waitFor({ state: 'hidden', timeout: 5000 });
+
+    // 其他员工刘洋可以查看交付内容并下载附件
+    await openTaskFor('LIUYANG');
+    await expectText(hallDrawer, '已完成专项改造并整理验收记录');
+    await expectText(hallDrawer, '交付说明.txt');
+    await expectText(hallDrawer.locator('.hall-events'), '接榜');
+    await expectText(hallDrawer.locator('.hall-drawer-footer'), '已提交 · 待审批');
+    const downloadBtn = hallDrawer.getByRole('button', { name: '下载 交付说明.txt' });
+    await downloadBtn.waitFor({ state: 'visible', timeout: 5000 });
+    const [download] = await Promise.all([
+      page.waitForEvent('download', { timeout: 10000 }),
+      downloadBtn.click(),
+    ]);
+    if (download.suggestedFilename() !== '交付说明.txt') {
+      throw new Error(`其他员工下载附件文件名不正确：${download.suggestedFilename()}`);
+    }
+    await shot('25-task-hall-public-view.png');
+    await hallDrawer.locator('.hall-drawer-close').click();
+    await hallDrawer.waitFor({ state: 'hidden', timeout: 5000 });
+
+    // 张伟退回修改
+    await openTaskFor('ZHANGWEI');
+    await expectText(hallDrawer.locator('.hall-drawer-footer'), '退回修改');
+    await expectText(hallDrawer.locator('.hall-drawer-footer'), '审批通过');
+    await hallDrawer.getByRole('button', { name: '退回修改' }).click();
+    await actionModal.waitFor({ state: 'visible', timeout: 5000 });
+    await actionModal.locator('#hall-review-note').fill('请补充验收记录后再提交。');
+    await actionModal.getByRole('button', { name: '确认退回' }).click();
+    await actionModal.waitFor({ state: 'hidden', timeout: 10000 });
+    await expectText(hallDrawer.locator('.hall-events'), '退回修改');
+    await expectText(hallDrawer.locator('.hall-events'), '请补充验收记录后再提交。');
+    await expectText(hallDrawer.locator('.hall-drawer-footer'), '等待接榜人提交交付');
+    await hallDrawer.locator('.hall-drawer-close').click();
+    await hallDrawer.waitFor({ state: 'hidden', timeout: 5000 });
+
+    // 李娜收到退回后重新提交
+    await openTaskFor('LINA');
+    await expectText(hallDrawer.locator('.hall-events'), '退回修改');
+    await hallDrawer.locator('.hall-drawer-footer .hall-claim-btn').click();
+    await actionModal.waitFor({ state: 'visible', timeout: 5000 });
+    await actionModal.locator('#hall-submit-note').fill('已补充验收记录，重新提交审批。');
+    await actionModal.locator('.ant-modal-footer .ant-btn-primary').click();
+    await actionModal.waitFor({ state: 'hidden', timeout: 10000 });
+    await expectText(hallDrawer, '已补充验收记录，重新提交审批');
+    await expectText(hallDrawer.locator('.hall-events'), '请补充验收记录后再提交。');
+    await hallDrawer.locator('.hall-drawer-close').click();
+    await hallDrawer.waitFor({ state: 'hidden', timeout: 5000 });
+
+    // 张伟审批评分 96 并关闭悬赏
+    await openTaskFor('ZHANGWEI');
+    await hallDrawer.getByRole('button', { name: '审批通过' }).click();
+    await actionModal.waitFor({ state: 'visible', timeout: 5000 });
+    await actionModal.locator('#hall-review-score').fill('96');
+    await actionModal.locator('#hall-review-note').fill('交付完整，验收通过。');
+    await actionModal.getByRole('button', { name: '确认通过' }).click();
+    await actionModal.waitFor({ state: 'hidden', timeout: 10000 });
+    await expectText(hallDrawer.locator('.hall-review-card'), '96');
+    await expectText(hallDrawer.locator('.hall-review-card'), '交付完整，验收通过。');
+    await expectText(hallDrawer.locator('.hall-events'), '审批通过');
+    await expectText(hallDrawer.locator('.hall-drawer-footer'), '关闭悬赏');
+    await shot('26-task-hall-approved.png');
+
+    await hallDrawer.locator('.hall-drawer-footer .hall-claim-btn').click();
+    const confirmModal = page.locator('.ant-modal-confirm:visible').last();
+    await confirmModal.waitFor({ state: 'visible', timeout: 5000 });
+    await expectText(confirmModal, wfTitle);
+    await confirmModal.getByRole('button', { name: '确认关闭' }).click();
+    await confirmModal.waitFor({ state: 'hidden', timeout: 10000 });
+    await expectText(hallDrawer.locator('.hall-drawer-footer'), '已结榜');
+    await expectText(hallDrawer.locator('.hall-status-pill'), '已结榜');
+    await expectText(hallDrawer.locator('.hall-events'), '关闭悬赏');
+    await shot('27-task-hall-closed.png');
+    await hallDrawer.locator('.hall-drawer-close').click();
+    await hallDrawer.waitFor({ state: 'hidden', timeout: 5000 });
+
+    // 已结榜筛选可看到该悬赏
+    await page.locator('.hall-filter-tab').filter({ hasText: '已结榜' }).click();
+    const closedCard = page.locator('.hall-card:not(.hall-card-skeleton)').filter({ hasText: wfTitle }).first();
+    await closedCard.waitFor({ state: 'visible', timeout: 5000 });
+    await expectText(closedCard.locator('.hall-card-claimer'), '已结榜');
+    ok('悬赏全流程（交付、全员下载、退回重提、审批评分、关榜）正常');
   });
 
   await step('张伟：退出登录并重新选择员工登录', async () => {

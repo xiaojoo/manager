@@ -15,13 +15,17 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import com.jayway.jsonpath.JsonPath;
 import org.springframework.http.MediaType;
+import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 
+import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -145,5 +149,120 @@ class TaskHallIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.status").value("CLAIMED"))
                 .andExpect(jsonPath("$.data.claimerName").value("接榜丙"));
+    }
+
+    @Test
+    void claimerSubmitIssuerApproveAndCloseWorkflowIsVisibleToEveryone() throws Exception {
+        Department dept = departmentRepository.save(new Department("HALLWFDEPT", "任务大厅交付流程测试部", null));
+        Employee issuer = employeeRepository.save(new Employee("HALLWF1", "发榜戊", "hallwf1@example.com", "工程师", dept.getId()));
+        Employee claimer = employeeRepository.save(new Employee("HALLWF2", "接榜戊", "hallwf2@example.com", "工程师", dept.getId()));
+        Employee observer = employeeRepository.save(new Employee("HALLWF3", "旁听戊", "hallwf3@example.com", "工程师", dept.getId()));
+
+        String payload = """
+                {
+                  "title": "全流程交付测试悬赏",
+                  "summary": "验证接榜交付、审批评分、全员查看与关闭悬赏",
+                  "description": "覆盖完整交付流程。",
+                  "requirements": "交付说明与附件\\n等待审批",
+                  "category": "ENGINEERING",
+                  "rarity": "DI",
+                  "rewardPoints": 350,
+                  "rewardTitle": "称号 · 交付真人",
+                  "deadline": "%s"
+                }
+                """.formatted(LocalDate.now().plusDays(6));
+        mockMvc.perform(post("/api/task-hall").header("X-Dev-User", "HALLWF1")
+                        .contentType(MediaType.APPLICATION_JSON).content(payload))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.events[0].type").value("PUBLISH"));
+        TaskHallTask task = taskRepository.findAllByOrderByIdAsc().stream()
+                .filter(t -> "全流程交付测试悬赏".equals(t.getTitle()))
+                .findFirst()
+                .orElseThrow();
+
+        mockMvc.perform(post("/api/task-hall/tasks/" + task.getId() + "/claim").header("X-Dev-User", "HALLWF2"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("CLAIMED"));
+
+        byte[] reportBytes = "任务大厅交付报告正文".getBytes(StandardCharsets.UTF_8);
+        String uploadBody = mockMvc.perform(multipart("/api/attachments")
+                        .file(new MockMultipartFile("file", "交付报告.txt", "text/plain", reportBytes))
+                        .param("scope", "TASK_HALL")
+                        .header("X-Dev-User", "HALLWF2"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.scope").value("TASK_HALL"))
+                .andReturn().getResponse().getContentAsString();
+        Long attachmentId = ((Number) JsonPath.read(uploadBody, "$.data.id")).longValue();
+
+        // 非接榜人不能提交
+        mockMvc.perform(post("/api/task-hall/tasks/" + task.getId() + "/submit").header("X-Dev-User", "HALLWF3")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"note\":\"越权提交\",\"attachmentIds\":[]}"))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(post("/api/task-hall/tasks/" + task.getId() + "/submit").header("X-Dev-User", "HALLWF2")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"note\":\"已完成交付，请发榜人验收\",\"attachmentIds\":[" + attachmentId + "]}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("SUBMITTED"))
+                .andExpect(jsonPath("$.data.submissionNote").value("已完成交付，请发榜人验收"))
+                .andExpect(jsonPath("$.data.attachments.length()").value(1))
+                .andExpect(jsonPath("$.data.attachments[0].originalName").value("交付报告.txt"))
+                .andExpect(jsonPath("$.data.events[2].type").value("SUBMIT"));
+
+        // 旁听员工也能查看交付说明、附件与全部交互动态，并能下载附件
+        mockMvc.perform(get("/api/task-hall/tasks/" + task.getId()).header("X-Dev-User", "HALLWF3"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.submissionNote").value("已完成交付，请发榜人验收"))
+                .andExpect(jsonPath("$.data.attachments[0].originalName").value("交付报告.txt"))
+                .andExpect(jsonPath("$.data.events[2].type").value("SUBMIT"));
+        byte[] downloaded = mockMvc.perform(get("/api/attachments/" + attachmentId + "/content")
+                        .header("X-Dev-User", "HALLWF3"))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsByteArray();
+        if (!java.util.Arrays.equals(reportBytes, downloaded)) {
+            throw new AssertionError("任务大厅交付附件下载内容不一致");
+        }
+
+        // 只有发榜人可以审批；先退回再重新提交
+        mockMvc.perform(post("/api/task-hall/tasks/" + task.getId() + "/reject").header("X-Dev-User", "HALLWF2")
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"note\":\"非发榜人退回\"}"))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(post("/api/task-hall/tasks/" + task.getId() + "/reject").header("X-Dev-User", "HALLWF1")
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"note\":\"请补充验收截图\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("CLAIMED"))
+                .andExpect(jsonPath("$.data.events[3].type").value("REJECT"));
+        mockMvc.perform(post("/api/task-hall/tasks/" + task.getId() + "/submit").header("X-Dev-User", "HALLWF2")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"note\":\"已补充完整交付说明\",\"attachmentIds\":[]}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("SUBMITTED"));
+
+        mockMvc.perform(post("/api/task-hall/tasks/" + task.getId() + "/approve").header("X-Dev-User", "HALLWF2")
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"score\":99,\"note\":\"越权审批\"}"))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(post("/api/task-hall/tasks/" + task.getId() + "/approve").header("X-Dev-User", "HALLWF1")
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"score\":96,\"note\":\"完成质量很高\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("APPROVED"))
+                .andExpect(jsonPath("$.data.reviewScore").value(96))
+                .andExpect(jsonPath("$.data.reviewNote").value("完成质量很高"));
+
+        // 审批通过后才能关闭；关闭后发放功勋并累计结榜数
+        mockMvc.perform(post("/api/task-hall/tasks/" + task.getId() + "/close").header("X-Dev-User", "HALLWF2"))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(post("/api/task-hall/tasks/" + task.getId() + "/close").header("X-Dev-User", "HALLWF1"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("DONE"))
+                .andExpect(jsonPath("$.data.closedAt").isNotEmpty())
+                .andExpect(jsonPath("$.data.events[6].type").value("CLOSE"));
+        TaskHallRanking ranking = rankingRepository.findByEmployeeId(claimer.getId()).orElseThrow();
+        if (ranking.getPoints() != 350 || ranking.getCompletedTasks() != 1) {
+            throw new AssertionError("关闭悬赏后应给接榜人发放功勋并累计结榜数");
+        }
+        if (issuer.getId().equals(observer.getId())) {
+            throw new AssertionError("测试员工数据异常");
+        }
     }
 }

@@ -29,6 +29,9 @@ public class Attachment extends BaseEntity {
     @Column(name = "project_id")
     private Long projectId;
 
+    @Column(name = "task_hall_task_id")
+    private Long taskHallTaskId;
+
     @Column(name = "uploader_id", nullable = false)
     private Long uploaderId;
 
@@ -74,6 +77,14 @@ public class Attachment extends BaseEntity {
         this.requirementId = requirementId;
         this.acceptanceRecordId = acceptanceRecordId;
         this.projectId = projectId;
+    }
+
+    public void bindToTaskHall(Long taskHallTaskId) {
+        this.taskHallTaskId = taskHallTaskId;
+    }
+
+    public Long getTaskHallTaskId() {
+        return taskHallTaskId;
     }
 
     public AttachmentScope getScope() {

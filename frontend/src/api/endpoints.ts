@@ -31,8 +31,11 @@ import type {
   RequirementStatus,
   RequirementSummaryResponse,
   RequirementType,
+  TaskHallApprovePayload,
   TaskHallCreatePayload,
   TaskHallOverviewResponse,
+  TaskHallRejectPayload,
+  TaskHallSubmitPayload,
   TaskHallTaskResponse,
 } from './types';
 
@@ -266,4 +269,11 @@ export const taskHallApi = {
   create: (payload: TaskHallCreatePayload) => http.post<TaskHallTaskResponse>('/task-hall', payload),
   detail: (id: number) => http.get<TaskHallTaskResponse>(`/task-hall/tasks/${id}`),
   claim: (id: number) => http.post<TaskHallTaskResponse>(`/task-hall/tasks/${id}/claim`),
+  submit: (id: number, payload: TaskHallSubmitPayload) =>
+    http.post<TaskHallTaskResponse>(`/task-hall/tasks/${id}/submit`, payload),
+  approve: (id: number, payload: TaskHallApprovePayload) =>
+    http.post<TaskHallTaskResponse>(`/task-hall/tasks/${id}/approve`, payload),
+  reject: (id: number, payload: TaskHallRejectPayload) =>
+    http.post<TaskHallTaskResponse>(`/task-hall/tasks/${id}/reject`, payload),
+  close: (id: number) => http.post<TaskHallTaskResponse>(`/task-hall/tasks/${id}/close`),
 };

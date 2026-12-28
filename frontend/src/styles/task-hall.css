@@ -599,6 +599,16 @@ body.theme-dark .hall-category-chip.active {
   background: #fff2dc;
 }
 
+.hall-status-pill.status-submitted {
+  color: #6b3fb0;
+  background: #f1eaff;
+}
+
+.hall-status-pill.status-approved {
+  color: #1a6f8a;
+  background: #e2f5fb;
+}
+
 .hall-status-pill.status-done {
   color: #167a53;
   background: #e3f6ed;
@@ -606,6 +616,8 @@ body.theme-dark .hall-category-chip.active {
 
 body.theme-dark .hall-status-pill.status-open { color: #8fb3ff; background: rgba(47, 111, 237, 0.2); }
 body.theme-dark .hall-status-pill.status-claimed { color: #f0bf78; background: rgba(245, 161, 61, 0.16); }
+body.theme-dark .hall-status-pill.status-submitted { color: #c9b1ff; background: rgba(124, 82, 204, 0.22); }
+body.theme-dark .hall-status-pill.status-approved { color: #8ad7f0; background: rgba(35, 120, 139, 0.24); }
 body.theme-dark .hall-status-pill.status-done { color: #77d6ab; background: rgba(34, 192, 122, 0.16); }
 
 .hall-card-title {
@@ -1101,6 +1113,14 @@ body.theme-dark .hall-rank-name em {
   color: #b0761c;
 }
 
+.hall-my-status.status-submitted {
+  color: #7a4cc0;
+}
+
+.hall-my-status.status-approved {
+  color: #1a7f9e;
+}
+
 .hall-my-status.status-done {
   color: #1b8b5c;
 }
@@ -1393,6 +1413,163 @@ body.theme-dark .hall-issued-note {
   color: #f0cd8d;
 }
 
+.hall-delivery-note {
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: var(--hall-soft);
+  border: 1px solid var(--hall-line);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.75;
+  font-size: 12.5px;
+  color: var(--ink2);
+}
+
+.hall-delivery-time {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 8px;
+  font-size: 11.5px;
+  color: var(--ink3);
+}
+
+.hall-review-card {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: var(--hall-gold-soft);
+  border: 1px solid var(--hall-gold-line);
+}
+
+.hall-review-score {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding-right: 16px;
+  border-right: 1px solid var(--hall-gold-line);
+}
+
+.hall-review-score span {
+  font-size: 11px;
+  color: var(--ink3);
+}
+
+.hall-review-score b {
+  font-size: 30px;
+  line-height: 1.1;
+  color: var(--hall-gold);
+}
+
+.hall-review-score small {
+  margin-left: 2px;
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.hall-review-info {
+  min-width: 0;
+  flex: 1;
+}
+
+.hall-review-info p {
+  margin: 0 0 4px;
+  font-size: 12.5px;
+  line-height: 1.65;
+  color: var(--ink);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.hall-review-info p.muted {
+  color: var(--ink3);
+}
+
+.hall-review-info span {
+  font-size: 11.5px;
+  color: var(--ink3);
+}
+
+.hall-events-empty {
+  font-size: 12px;
+  color: var(--ink3);
+}
+
+.hall-events {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+}
+
+.hall-event {
+  display: flex;
+  gap: 10px;
+  min-width: 0;
+}
+
+.hall-event-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  margin-top: 5px;
+  border-radius: 50%;
+  background: var(--hall-gold);
+  box-shadow: 0 0 0 3px var(--hall-gold-soft);
+}
+
+.hall-event.type-claim .hall-event-dot { background: #2f6fed; box-shadow: 0 0 0 3px rgba(47, 111, 237, 0.12); }
+.hall-event.type-submit .hall-event-dot { background: #7c52cc; box-shadow: 0 0 0 3px rgba(124, 82, 204, 0.12); }
+.hall-event.type-approve .hall-event-dot { background: #1b8b5c; box-shadow: 0 0 0 3px rgba(27, 139, 92, 0.12); }
+.hall-event.type-reject .hall-event-dot { background: #d05a4a; box-shadow: 0 0 0 3px rgba(208, 90, 74, 0.12); }
+.hall-event.type-close .hall-event-dot { background: #1b8b5c; box-shadow: 0 0 0 3px rgba(27, 139, 92, 0.12); }
+
+.hall-event-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.hall-event-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.hall-event-head b {
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.hall-event-actor {
+  color: var(--ink2);
+}
+
+.hall-event-head time {
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--ink3);
+  white-space: nowrap;
+}
+
+.hall-event-content {
+  margin: 4px 0 0;
+  font-size: 12px;
+  line-height: 1.65;
+  color: var(--ink2);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 .hall-claimed-note {
   display: flex;
   align-items: center;
@@ -1554,6 +1731,72 @@ body.theme-dark .hall-publish-hint {
 .hall-publish-submit.ant-btn:disabled {
   color: #201606;
   opacity: 0.7;
+}
+
+/* ---------------------------------------------------------------- 交付与审批弹窗 */
+
+.hall-action-modal .ant-modal {
+  top: 100px;
+  padding-bottom: 20px;
+}
+
+.hall-action-modal .ant-modal-container {
+  border-radius: 16px;
+  padding: 20px 24px 14px;
+}
+
+.hall-action-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 2px;
+}
+
+.hall-action-hint {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 9px 12px;
+  margin-bottom: 6px;
+  border-radius: 10px;
+  font-size: 12px;
+  line-height: 1.6;
+  color: #7a5312;
+  background: rgba(197, 138, 42, 0.09);
+  border: 1px solid rgba(197, 138, 42, 0.22);
+}
+
+body.theme-dark .hall-action-hint {
+  color: #f0cd8d;
+}
+
+.hall-action-label {
+  margin-top: 4px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink2);
+}
+
+.hall-action-label em {
+  font-style: normal;
+  color: #d05a4a;
+}
+
+.hall-action-label-gap {
+  margin-top: 10px;
+}
+
+.hall-action-modal .ant-input-textarea-show-count .ant-input-data-count {
+  right: 28px;
+  bottom: 6px;
+  font-size: 11px;
+  line-height: 16px;
+  color: var(--ink3);
+  pointer-events: none;
+}
+
+.hall-action-modal .ant-input-textarea-show-count textarea {
+  padding-bottom: 26px;
 }
 
 /* ---------------------------------------------------------------- 响应式 */

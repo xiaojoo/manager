@@ -109,20 +109,26 @@ public class AttachmentService implements AttachmentApi {
     @Override
     @Transactional
     public void bindToProject(List<Long> attachmentIds, Long projectId, Long actorEmployeeId) {
-        bind(attachmentIds, AttachmentScope.PROJECT, null, null, projectId, actorEmployeeId);
+        bind(attachmentIds, AttachmentScope.PROJECT, null, null, projectId, null, actorEmployeeId);
     }
 
     @Override
     @Transactional
     public void bindToRequirement(List<Long> attachmentIds, Long requirementId, Long projectId, Long actorEmployeeId) {
-        bind(attachmentIds, AttachmentScope.REQUIREMENT, requirementId, null, projectId, actorEmployeeId);
+        bind(attachmentIds, AttachmentScope.REQUIREMENT, requirementId, null, projectId, null, actorEmployeeId);
     }
 
     @Override
     @Transactional
     public void bindToAcceptance(List<Long> attachmentIds, Long requirementId, Long acceptanceRecordId,
                                  Long projectId, Long actorEmployeeId) {
-        bind(attachmentIds, AttachmentScope.ACCEPTANCE, requirementId, acceptanceRecordId, projectId, actorEmployeeId);
+        bind(attachmentIds, AttachmentScope.ACCEPTANCE, requirementId, acceptanceRecordId, projectId, null, actorEmployeeId);
+    }
+
+    @Override
+    @Transactional
+    public void bindToTaskHall(List<Long> attachmentIds, Long taskHallTaskId, Long actorEmployeeId) {
+        bind(attachmentIds, AttachmentScope.TASK_HALL, null, null, null, taskHallTaskId, actorEmployeeId);
     }
 
     @Override
@@ -159,12 +165,25 @@ public class AttachmentService implements AttachmentApi {
         return grouped;
     }
 
+    @Override
+    @Transactional(readOnly = true)
+    public List<AttachmentResponse> listForTaskHall(Long taskHallTaskId) {
+        return attachmentRepository.findByTaskHallTaskIdAndScopeOrderByCreatedAtAscIdAsc(taskHallTaskId,
+                        AttachmentScope.TASK_HALL)
+                .stream()
+                .map(this::toResponse)
+                .toList();
+    }
+
     @Transactional(readOnly = true)
     public AttachmentContent loadContent(Long attachmentId, CurrentUser actor) {
         Attachment attachment = attachmentRepository.findById(attachmentId)
                 .orElseThrow(() -> new NotFoundException("附件不存在"));
         boolean readable;
-        if (attachment.getProjectId() == null) {
+        if (attachment.getTaskHallTaskId() != null) {
+            // 任务大厅的交付附件对全体登录员工可见，均可预览与下载
+            readable = true;
+        } else if (attachment.getProjectId() == null) {
             readable = actor.employeeId().equals(attachment.getUploaderId());
         } else {
             readable = projectAccessApi.canReadProject(attachment.getProjectId(), actor.employeeId(),
@@ -187,7 +206,7 @@ public class AttachmentService implements AttachmentApi {
     }
 
     private void bind(List<Long> attachmentIds, AttachmentScope scope, Long requirementId, Long acceptanceRecordId,
-                      Long projectId, Long actorEmployeeId) {
+                      Long projectId, Long taskHallTaskId, Long actorEmployeeId) {
         if (attachmentIds == null || attachmentIds.isEmpty()) {
             return;
         }
@@ -210,7 +229,7 @@ public class AttachmentService implements AttachmentApi {
                 throw new BadRequestException("附件用途不匹配，请重新上传");
             }
             if (attachment.getRequirementId() != null || attachment.getAcceptanceRecordId() != null
-                    || attachment.getProjectId() != null) {
+                    || attachment.getProjectId() != null || attachment.getTaskHallTaskId() != null) {
                 throw new ConflictException("附件已被使用，请重新上传");
             }
             if (!attachment.getUploaderId().equals(actorEmployeeId)) {
@@ -220,8 +239,10 @@ public class AttachmentService implements AttachmentApi {
                 attachment.bindToProject(projectId);
             } else if (scope == AttachmentScope.REQUIREMENT) {
                 attachment.bindToRequirement(requirementId, projectId);
-            } else {
+            } else if (scope == AttachmentScope.ACCEPTANCE) {
                 attachment.bindToAcceptance(requirementId, acceptanceRecordId, projectId);
+            } else {
+                attachment.bindToTaskHall(taskHallTaskId);
             }
             toSave.add(attachment);
         }
