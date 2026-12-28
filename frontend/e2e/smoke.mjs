@@ -175,8 +175,8 @@ async function main() {
     if (filterWidths.project <= 160 || filterWidths.status <= 140 || filterWidths.toolbarHeight > 40) {
       throw new Error(`筛选输入框应随视口自适应加宽并保持单行：${JSON.stringify(filterWidths)}`);
     }
-    if (Math.abs(filterWidths.project - filterWidths.search) > 1) {
-      throw new Error(`搜索框应与全部项目筛选框等宽：${JSON.stringify(filterWidths)}`);
+    if (Math.abs(filterWidths.project - filterWidths.status) > 1 || Math.abs(filterWidths.project - filterWidths.search) > 1) {
+      throw new Error(`全部项目、状态、搜索标题三个筛选框应等宽：${JSON.stringify(filterWidths)}`);
     }
     if (filterWidths.sort < 160) {
       throw new Error(`排序筛选应加宽以完整展示截止日期选项：${JSON.stringify(filterWidths)}`);
