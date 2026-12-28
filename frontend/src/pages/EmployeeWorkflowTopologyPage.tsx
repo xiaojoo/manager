@@ -150,6 +150,7 @@ export default function EmployeeWorkflowTopologyPage() {
   const [empOpen, setEmpOpen] = useState(false);
   const [empQuery, setEmpQuery] = useState('');
   const [empList, setEmpList] = useState<EmployeeResponse[]>([]);
+  const [empLoaded, setEmpLoaded] = useState(false);
   const [taskOpen, setTaskOpen] = useState(false);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
 
@@ -173,10 +174,17 @@ export default function EmployeeWorkflowTopologyPage() {
   const ticksRef = useRef<HTMLDivElement | null>(null);
   const tickDragRef = useRef<{ start: number; cur: number } | null>(null);
   const empListRef = useRef<HTMLDivElement | null>(null);
+  const empSearchRef = useRef<HTMLInputElement | null>(null);
   const plotRef = useRef<HTMLDivElement | null>(null);
   const tipRef = useRef<HTMLDivElement | null>(null);
 
-  // 打开员工切换浮层时把当前选中的员工滚动到可见位置
+  // 打开员工切换浮层时把当前选中的员工滚动到可见位置，并聚焦搜索框
+  useEffect(() => {
+    if (!empOpen) return undefined;
+    const frame = window.requestAnimationFrame(() => empSearchRef.current?.focus());
+    return () => window.cancelAnimationFrame(frame);
+  }, [empOpen]);
+
   useEffect(() => {
     if (!empOpen || empList.length === 0) return;
     empListRef.current?.querySelector<HTMLElement>('.emp-item.on')?.scrollIntoView({ block: 'nearest' });
@@ -310,20 +318,28 @@ export default function EmployeeWorkflowTopologyPage() {
 
   /* ------------------------------- 员工选择器数据 ------------------------------- */
   useEffect(() => {
-    if (!empOpen) return undefined;
+    if (!isAdmin) {
+      setEmpList([]);
+      setEmpLoaded(false);
+      return undefined;
+    }
     let alive = true;
-    setEmpList([]);
-    const timer = window.setTimeout(() => {
-      identityApi
-        .employees({ keyword: empQuery.trim() || undefined, page: 0, size: 100 })
-        .then((page) => { if (alive) setEmpList(page.items); })
-        .catch(() => { if (alive) setEmpList([]); });
-    }, 180);
-    return () => {
-      alive = false;
-      window.clearTimeout(timer);
-    };
-  }, [empOpen, empQuery]);
+    identityApi
+      .employees({ page: 0, size: 100 })
+      .then((page) => { if (alive) setEmpList(page.items); })
+      .catch(() => undefined)
+      .finally(() => { if (alive) setEmpLoaded(true); });
+    return () => { alive = false; };
+  }, [isAdmin, currentUser.employeeId, refreshTick]);
+
+  // 本地即时筛选，避免每次打开或输入关键词都先清空列表造成空态闪烁
+  const visibleEmployees = useMemo(() => {
+    const keyword = empQuery.trim().toLowerCase();
+    if (!keyword) return empList;
+    return empList.filter((emp) =>
+      [emp.name, emp.employeeNo, emp.title ?? '', emp.departmentName ?? ''].some((text) => text.toLowerCase().includes(keyword)),
+    );
+  }, [empList, empQuery]);
 
   /* ------------------------------- 点击外部关闭浮层 ------------------------------- */
   useEffect(() => {
@@ -998,41 +1014,51 @@ export default function EmployeeWorkflowTopologyPage() {
                 </span>
                 <span className="chev"><DownOutlined /></span>
               </button>
-              {empOpen && (
-                <div className="emp-pop" role="dialog" aria-label="选择员工">
-                  <div className="emp-search">
-                    <SearchOutlined />
-                    <input
-                      autoFocus
-                      value={empQuery}
-                      placeholder="搜索姓名、工号或岗位…"
-                      aria-label="搜索员工"
-                      onChange={(event) => setEmpQuery(event.target.value)}
-                    />
-                  </div>
-                  <div className="emp-list" ref={empListRef}>
-                    {empList.length === 0 && <div className="emp-empty">{empQuery ? '没有匹配的员工' : '加载中…'}</div>}
-                    {empList.map((emp) => (
-                      <button
-                        type="button"
-                        key={emp.id}
-                        className={`emp-item${emp.id === targetEmployeeId ? ' on' : ''}`}
-                        onClick={() => chooseEmployee(emp.id)}
-                      >
-                        <span className="av">{emp.name.slice(0, 1)}</span>
-                        <span className="info">
-                          <span className="nm">
-                            {emp.name} <small>{emp.employeeNo}</small>
-                          </span>
-                          <span className="sub">
-                            {emp.title ?? '员工'} · {emp.departmentName ?? '未分配部门'}
-                          </span>
-                        </span>
-                      </button>
-                    ))}
-                  </div>
+              <div className={`emp-pop${empOpen ? ' open' : ''}`} role="dialog" aria-label="选择员工" aria-hidden={!empOpen}>
+                <div className="emp-search">
+                  <SearchOutlined />
+                  <input
+                    ref={empSearchRef}
+                    value={empQuery}
+                    placeholder="搜索姓名、工号或岗位…"
+                    aria-label="搜索员工"
+                    onChange={(event) => setEmpQuery(event.target.value)}
+                  />
                 </div>
-              )}
+                <div className="emp-list" ref={empListRef}>
+                  {!empLoaded && (
+                    <div className="emp-skeleton" aria-hidden="true">
+                      {[0, 1, 2, 3].map((item) => (
+                        <div className="emp-skeleton-row" key={item}>
+                          <span className="av" />
+                          <span className="ln"><i /><i /></span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  {empLoaded && visibleEmployees.length === 0 && (
+                    <div className="emp-empty">{empQuery ? '没有匹配的员工' : '暂无员工'}</div>
+                  )}
+                  {empLoaded && visibleEmployees.map((emp) => (
+                    <button
+                      type="button"
+                      key={emp.id}
+                      className={`emp-item${emp.id === targetEmployeeId ? ' on' : ''}`}
+                      onClick={() => chooseEmployee(emp.id)}
+                    >
+                      <span className="av">{emp.name.slice(0, 1)}</span>
+                      <span className="info">
+                        <span className="nm">
+                          {emp.name} <small>{emp.employeeNo}</small>
+                        </span>
+                        <span className="sub">
+                          {emp.title ?? '员工'} · {emp.departmentName ?? '未分配部门'}
+                        </span>
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </div>
             </div>
           ) : (
             <div className="hchip static" data-tip="当前登录员工的工作流">
