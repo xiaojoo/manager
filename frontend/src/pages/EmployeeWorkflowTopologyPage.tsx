@@ -1107,11 +1107,6 @@ export default function EmployeeWorkflowTopologyPage() {
         </header>
 
         <div className="timeline" aria-label="交付时间轴（点击或拖动日期筛选）">
-          <div className="zoomctl">
-            <button type="button" aria-label="缩小画布" onClick={() => zoomBy(0.9)}>−</button>
-            <span style={{ fontSize: 10, width: 36, textAlign: 'center', color: 'var(--ink2)' }}>{Math.round(zoom * 100)}%</span>
-            <button type="button" aria-label="放大画布" onClick={() => zoomBy(1.1)}>+</button>
-          </div>
           <div
             className={`ticks${dragRange ? ' ranging' : ''}${hasBand ? ' has-range' : ''}`}
             ref={ticksRef}
