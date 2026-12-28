@@ -382,6 +382,70 @@ async function main() {
     ok('HR 流程下钻显示来自员工目录与人事流程的真实记录');
   });
 
+  await step('管理员：时间轴点击/拖动筛选工作流与交付概览', async () => {
+    await page.goto(`${BASE}/topology?employeeId=5`, { waitUntil: 'networkidle' });
+    await expectText(page.locator('.empwrap'), '王强');
+    await graph.locator('.tcard[data-card="task"]').waitFor({ state: 'visible', timeout: 10000 });
+    if (!(await graph.locator('.tcard[data-card="task"]').innerText()).includes('统一登录页改版与 SSO 接入')) {
+      await graph.locator('.taskchip .chip').click();
+      await graph.locator('.task-pop .task-opt').filter({ hasText: '统一登录页改版与 SSO 接入' }).click();
+    }
+    await expectText(graph.locator('.tcard[data-card="task"]'), '统一登录页改版与 SSO 接入');
+    const ticks = page.locator('.ticks .tick');
+    await ticks.first().waitFor({ state: 'visible', timeout: 10000 });
+    if ((await ticks.count()) !== 14) throw new Error(`时间轴刻度应为 14 天，实际 ${await ticks.count()}`);
+
+    const releaseTick = page.locator('.ticks .tick[title*="发布"]').first();
+    await releaseTick.click();
+    await expectText(page.locator('.chip.time'), '时间');
+    await expectText(page.locator('.tablecard .meta'), '筛选后');
+    if ((await graph.locator('.tcard[data-card="release"]').getAttribute('class')).includes('dim')) {
+      throw new Error('发布节点不应被时间筛选置灰');
+    }
+    if (!(await graph.locator('.tcard[data-card="test"]').getAttribute('class')).includes('dim')) {
+      throw new Error('非发布日的验收节点应被置灰');
+    }
+    ok('时间轴展示 14 天真实日期；单击日期即按当天筛选画布与交付概览');
+
+    const releaseIdx = Number(await releaseTick.getAttribute('data-index'));
+    const prevTick = page.locator(`.ticks .tick[data-index="${releaseIdx - 1}"]`);
+    const fromBox = await releaseTick.boundingBox();
+    const toBox = await prevTick.boundingBox();
+    await page.mouse.move(fromBox.x + fromBox.width / 2, fromBox.y + fromBox.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(toBox.x + toBox.width / 2, toBox.y + toBox.height / 2, { steps: 8 });
+    await page.mouse.up();
+    await expectText(page.locator('.trange .bdg'), '2 天');
+    await expectText(page.locator('.chip.time'), '–');
+    if ((await graph.locator('.tcard[data-card="test"]').getAttribute('class')).includes('dim')) {
+      throw new Error('区间内验收节点不应被置灰');
+    }
+    if (!(await graph.locator('.tcard[data-card="code"]').getAttribute('class')).includes('dim')) {
+      throw new Error('区间外代码变更节点应被置灰');
+    }
+    await shot('10a-workflow-time-range.png');
+    ok('拖动时间轴选中连续两天：出现区间条与「2 天」徽标，画布按区间过滤');
+
+    const todayTick = page.locator('.ticks .tick.now');
+    await todayTick.click();
+    await expectText(page.locator('.timehint'), '当前任务在');
+    await expectText(page.locator('.tablecard .meta'), '筛选后');
+    await shot('10b-workflow-time-today.png');
+    await todayTick.click();
+    await page.waitForFunction(() => !document.querySelector('.chip.time'), null, { timeout: 5000 });
+    ok('选择今天且当前任务无动态时给出提示；再次点击同一天取消筛选');
+
+    await releaseTick.click();
+    await expectText(page.locator('.chip.time'), '时间');
+    await page.locator('.chip.reset').click();
+    await page.waitForFunction(() => !document.querySelector('.chip.time'), null, { timeout: 5000 });
+    if ((await graph.locator('.stage .tcard.dim').count()) !== 0) {
+      throw new Error('重置后仍存在被置灰节点');
+    }
+    await expectText(page.locator('.tablecard .meta'), '5 个关联任务');
+    ok('重置清除时间筛选，画布与任务表恢复全量');
+  });
+
   await step('赵敏：登记代码变更，下钻提交、文件与代码差异', async () => {
     await openDelivery('ZHAOMIN');
     await graph.locator('.tcard[data-card="code"]').click();

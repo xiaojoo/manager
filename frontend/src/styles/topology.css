@@ -450,5 +450,17 @@
   .dock-handle .chev{display:grid;place-items:center}
   .dock-handle .chev .anticon{font-size:14px;color:#8ba0b3}
 
+  /* timeline range filter */
+  .ticks .tick{flex:1 1 0;width:auto;min-width:0}
+  .tick:hover .t{color:var(--ink2)}
+  .tick.sel:hover .t{color:var(--blue)}
+  .chip.time{background:var(--blue-soft);color:var(--blue);border-color:#dbe7ff;gap:5px;cursor:pointer}
+  .chip.time:hover{background:#dbe8ff}
+  .chip.time .x{font-size:12px;line-height:1;font-weight:650;color:#6f93e8}
+  .timehint{position:absolute;top:14px;left:50%;transform:translateX(-50%);z-index:13;display:inline-flex;align-items:center;gap:6px;height:27px;padding:0 11px;border-radius:9px;background:rgba(255,255,255,.94);border:1px solid #fff;box-shadow:0 6px 16px rgba(61,101,140,.12);font-size:10px;color:#6f8599;white-space:nowrap}
+  .timehint i{width:5px;height:5px;border-radius:50%;background:var(--amber);display:inline-block;flex:none}
+  .bars .cb{transition:opacity .15s ease}
+  .bars .cb.off{opacity:.25}
+
 }
 

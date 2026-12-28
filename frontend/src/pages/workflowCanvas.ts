@@ -93,6 +93,8 @@ export interface CardSpec {
   target: NodeTarget;
   tone?: CardTone;
   tip?: string;
+  /** 该节点涉及的真实发生时间；时间筛选开启时，所有时间都不在范围内则置灰 */
+  dates?: Array<string | null | undefined>;
 }
 
 export interface WireSpec {
@@ -139,6 +141,17 @@ const day = (value?: string | null) => (value ? dayjs(value).format('MM/DD') : '
 const full = (value?: string | null) => (value ? dayjs(value).format('YYYY-MM-DD HH:mm') : '—');
 const sha8 = (sha?: string | null) => (sha ?? '').slice(0, 8);
 const num = (value: number) => String(value);
+const ds = (...values: Array<string | null | undefined>): string[] => values.filter((value): value is string => !!value);
+
+/** 任务涉及的全部真实发生时间（用于时间轴筛选：任意事件落在所选时间段即视为有动态）。 */
+export function taskActivityDates(task: WorkflowTaskNode): string[] {
+  return ds(
+    task.createdAt,
+    ...task.stages.map((stage) => stage.occurredAt),
+    ...task.codeChanges.map((change) => change.occurredAt),
+    ...task.releases.map((release) => release.releasedAt),
+  );
+}
 
 export function curve(x1: number, y1: number, x2: number, y2: number): string {
   const dx = Math.max(26, Math.abs(x2 - x1) * 0.42);
@@ -217,6 +230,14 @@ export function buildTaskCanvas(ctx: BuildContext): CanvasModel | null {
   const latestStage = timedStages[timedStages.length - 1];
   const others = task.participants.filter((p) => p.id !== task.assignee?.id);
   const sLabel = statusLabel(task.status);
+  const activityDates = taskActivityDates(task);
+  const codeDates = task.codeChanges.map((change) => change.occurredAt);
+  const releaseDates = task.releases.map((release) => release.releasedAt);
+  const testDates = task.stages.filter((stage) => stage.key === 'TEST').map((stage) => stage.occurredAt);
+  const feedbackDates = ds(
+    ...task.stages.filter((stage) => stage.key === 'FEEDBACK_SUBMITTED').map((stage) => stage.occurredAt),
+    bundle?.feedback?.createdAt,
+  );
 
   const cards: CardSpec[] = [];
 
@@ -230,6 +251,7 @@ export function buildTaskCanvas(ctx: BuildContext): CanvasModel | null {
     style: box(26, 152, 268, 68),
     tone: task.requester ? undefined : 'pending',
     target: { kind: 'person', person: task.requester, role: '发起者' },
+    dates: ds(task.createdAt),
   });
   cards.push({
     id: 'owner',
@@ -264,6 +286,7 @@ export function buildTaskCanvas(ctx: BuildContext): CanvasModel | null {
     tags: [sLabel, `${task.codeChanges.length} 次提交`, `${task.releases.length} 次发布`],
     target: { kind: 'task' },
     tip: task.title,
+    dates: activityDates,
   });
   cards.push({
     id: 'assignee',
@@ -303,6 +326,7 @@ export function buildTaskCanvas(ctx: BuildContext): CanvasModel | null {
     drill: { kind: 'code-list' },
     target: { kind: 'codeList' },
     tip: latestChange ? `${sha8(latestChange.commitSha)} · ${latestChange.title}` : '暂无代码提交',
+    dates: codeDates,
   });
 
   /* ---------- 3. 测试 · 发布 ---------- */
@@ -322,6 +346,7 @@ export function buildTaskCanvas(ctx: BuildContext): CanvasModel | null {
     tone: testTone(latestTest),
     drill: { kind: 'test' },
     target: { kind: 'test', recordId: latestTest?.recordId ?? null },
+    dates: testDates,
   });
   cards.push({
     id: 'release',
@@ -339,6 +364,7 @@ export function buildTaskCanvas(ctx: BuildContext): CanvasModel | null {
     tone: latestRelease ? 'green' : 'pending',
     drill: task.releases.length > 0 ? { kind: 'release', releaseId: latestRelease.id } : undefined,
     target: { kind: 'release', releaseId: latestRelease?.id ?? null },
+    dates: releaseDates,
   });
   cards.push({
     id: 'feedback',
@@ -359,6 +385,7 @@ export function buildTaskCanvas(ctx: BuildContext): CanvasModel | null {
       : { value: '—', unit: '待反馈' },
     tone: feedback ? undefined : 'pending',
     target: { kind: 'feedback' },
+    dates: feedbackDates,
   });
 
   /* ---------- 4. 流程与组织 ---------- */
@@ -372,6 +399,7 @@ export function buildTaskCanvas(ctx: BuildContext): CanvasModel | null {
     className: 'sm',
     drill: { kind: 'hr' },
     target: { kind: 'hrSummary' },
+    dates: hrEvents.map((event) => event.occurredAt),
   });
   cards.push({
     id: 'stages',
@@ -382,6 +410,7 @@ export function buildTaskCanvas(ctx: BuildContext): CanvasModel | null {
     style: box(664, 472, 248, 58),
     className: 'sm',
     target: { kind: 'stages' },
+    dates: timedStages.map((stage) => stage.occurredAt),
   });
 
   return {
@@ -437,6 +466,9 @@ export function buildCodeListCanvas(ctx: BuildContext): CanvasModel | null {
   const totalFiles = task.codeChanges.reduce((s, c) => s + c.changedFiles, 0);
   const totalIns = task.codeChanges.reduce((s, c) => s + c.insertedLines, 0);
   const totalDel = task.codeChanges.reduce((s, c) => s + c.deletedLines, 0);
+  const changeDates = task.codeChanges.map((change) => change.occurredAt);
+  const releaseDates = task.releases.map((release) => release.releasedAt);
+  const testDates = task.stages.filter((stage) => stage.key === 'TEST').map((stage) => stage.occurredAt);
 
   const cards: CardSpec[] = [
     {
@@ -448,6 +480,7 @@ export function buildCodeListCanvas(ctx: BuildContext): CanvasModel | null {
       style: box(26, 152, 268, 68),
       target: { kind: 'task' },
       tip: task.title,
+      dates: taskActivityDates(task),
     },
     {
       id: 'assignee',
@@ -468,6 +501,7 @@ export function buildCodeListCanvas(ctx: BuildContext): CanvasModel | null {
       style: box(26, 312, 268, 68),
       tone: latestRelease ? undefined : 'pending',
       target: { kind: 'release', releaseId: latestRelease?.id ?? null },
+      dates: releaseDates,
     },
   ];
 
@@ -498,6 +532,7 @@ export function buildCodeListCanvas(ctx: BuildContext): CanvasModel | null {
       drill: { kind: 'commit', changeId: change.id },
       target: { kind: 'code', changeId: change.id },
       tip: change.summary ?? change.title,
+      dates: ds(change.occurredAt),
     });
   });
 
@@ -512,6 +547,7 @@ export function buildCodeListCanvas(ctx: BuildContext): CanvasModel | null {
       className: 'railed',
       metric: { value: num(merged), unit: '已合并' },
       target: { kind: 'codeList' },
+      dates: changeDates,
     },
     {
       id: 'code-scale',
@@ -523,6 +559,7 @@ export function buildCodeListCanvas(ctx: BuildContext): CanvasModel | null {
       className: 'railed',
       metric: { value: num(totalFiles), unit: '文件' },
       target: { kind: 'codeList' },
+      dates: changeDates,
     },
     {
       id: 'code-release',
@@ -538,6 +575,7 @@ export function buildCodeListCanvas(ctx: BuildContext): CanvasModel | null {
       tone: latestRelease ? 'green' : 'pending',
       drill: latestRelease ? { kind: 'release', releaseId: latestRelease.id } : undefined,
       target: { kind: 'release', releaseId: latestRelease?.id ?? null },
+      dates: releaseDates,
     },
     {
       id: 'code-test',
@@ -550,6 +588,7 @@ export function buildCodeListCanvas(ctx: BuildContext): CanvasModel | null {
       tone: testTone(latestTest),
       drill: { kind: 'test' },
       target: { kind: 'test', recordId: latestTest?.recordId ?? null },
+      dates: testDates,
     },
     {
       id: 'code-latest-release',
@@ -562,6 +601,7 @@ export function buildCodeListCanvas(ctx: BuildContext): CanvasModel | null {
       tone: latestRelease ? 'green' : 'pending',
       drill: latestRelease ? { kind: 'release', releaseId: latestRelease.id } : undefined,
       target: { kind: 'release', releaseId: latestRelease?.id ?? null },
+      dates: releaseDates,
     },
   );
 
@@ -615,6 +655,7 @@ export function buildCommitCanvas(ctx: BuildContext): CanvasModel | null {
   const author = personFromTask(task, change.authorName, '代码作者');
   const authorPerson = author.kind === 'person' ? author.person : null;
   const files = change.files ?? [];
+  const changeDate = ds(change.occurredAt);
 
   const cards: CardSpec[] = [
     {
@@ -626,6 +667,7 @@ export function buildCommitCanvas(ctx: BuildContext): CanvasModel | null {
       style: box(26, 152, 268, 68),
       target: { kind: 'code', changeId: change.id },
       tip: change.title,
+      dates: changeDate,
     },
     {
       id: 'commit-author',
@@ -635,6 +677,7 @@ export function buildCommitCanvas(ctx: BuildContext): CanvasModel | null {
       icon: ic(UserOutlined),
       style: box(26, 232, 268, 68),
       target: { kind: 'person', person: authorPerson, role: '代码作者' },
+      dates: changeDate,
     },
     {
       id: 'commit-branch',
@@ -645,6 +688,7 @@ export function buildCommitCanvas(ctx: BuildContext): CanvasModel | null {
       style: box(26, 312, 268, 68),
       target: { kind: 'code', changeId: change.id },
       tip: change.branchName,
+      dates: changeDate,
     },
   ];
 
@@ -664,6 +708,7 @@ export function buildCommitCanvas(ctx: BuildContext): CanvasModel | null {
       className: 'sm',
       target: { kind: 'file', changeId: change.id, path: file.path },
       tip: file.path,
+      dates: changeDate,
     });
   });
 
@@ -677,6 +722,7 @@ export function buildCommitCanvas(ctx: BuildContext): CanvasModel | null {
       style: box(398, 236, 509, 66),
       className: 'has-drill',
       target: { kind: 'code', changeId: change.id },
+      dates: changeDate,
     });
   } else {
     cards.push({
@@ -691,6 +737,7 @@ export function buildCommitCanvas(ctx: BuildContext): CanvasModel | null {
       target: change.hasPatch
         ? { kind: 'patch', changeId: change.id }
         : { kind: 'code', changeId: change.id },
+      dates: changeDate,
     });
   }
 
@@ -705,6 +752,7 @@ export function buildCommitCanvas(ctx: BuildContext): CanvasModel | null {
       className: 'railed',
       metric: { value: day(change.occurredAt), unit: '提交时间' },
       target: { kind: 'code', changeId: change.id },
+      dates: changeDate,
     },
     {
       id: 'commit-release',
@@ -724,6 +772,7 @@ export function buildCommitCanvas(ctx: BuildContext): CanvasModel | null {
       tone: linkedRelease ? 'green' : 'pending',
       drill: linkedRelease ? { kind: 'release', releaseId: linkedRelease.id } : undefined,
       target: { kind: 'release', releaseId: linkedRelease?.id ?? task.releases[0]?.id ?? null },
+      dates: ds(linkedRelease?.releasedAt),
     },
     {
       id: 'commit-task',
@@ -736,6 +785,7 @@ export function buildCommitCanvas(ctx: BuildContext): CanvasModel | null {
       metric: { value: `#${task.id}`, unit: '任务' },
       target: { kind: 'task' },
       tip: task.title,
+      dates: taskActivityDates(task),
     },
     {
       id: 'commit-scale',
@@ -746,6 +796,7 @@ export function buildCommitCanvas(ctx: BuildContext): CanvasModel | null {
       style: box(398, 472, 250, 58),
       className: 'sm',
       target: { kind: 'code', changeId: change.id },
+      dates: changeDate,
     },
     {
       id: 'commit-summary',
@@ -757,6 +808,7 @@ export function buildCommitCanvas(ctx: BuildContext): CanvasModel | null {
       className: 'sm',
       target: { kind: 'code', changeId: change.id },
       tip: change.summary ?? change.title,
+      dates: changeDate,
     },
   );
 
@@ -811,6 +863,21 @@ export function buildTestCanvas(ctx: BuildContext): CanvasModel | null {
   const latestChange = task.codeChanges[0];
   const latestRelease = task.releases[0];
   const sLabel = statusLabel(task.status);
+  const testDates = ds(
+    ...task.stages.filter((stage) => stage.key === 'TEST').map((stage) => stage.occurredAt),
+    ...records.map((record) => record.createdAt),
+  );
+  const feedbackDates = ds(
+    ...task.stages.filter((stage) => stage.key === 'FEEDBACK_SUBMITTED').map((stage) => stage.occurredAt),
+    feedback?.createdAt,
+  );
+  const evaluationDates = ds(
+    evaluation?.updatedAt,
+    ...task.stages.filter((stage) => stage.key === 'EVALUATION_SAVED').map((stage) => stage.occurredAt),
+  );
+  const checklistDates = task.stages.filter((stage) => stage.key === 'CHECKLIST_UPDATED').map((stage) => stage.occurredAt);
+  const changeDates = task.codeChanges.map((change) => change.occurredAt);
+  const releaseDates = task.releases.map((release) => release.releasedAt);
 
   const cards: CardSpec[] = [];
   if (records.length > 0) {
@@ -826,6 +893,7 @@ export function buildTestCanvas(ctx: BuildContext): CanvasModel | null {
         tone: pass ? 'green' : 'warn',
         target: { kind: 'test', recordId: record.id },
         tip: record.commentText ?? undefined,
+        dates: ds(record.createdAt),
       });
     });
   } else {
@@ -892,6 +960,7 @@ export function buildTestCanvas(ctx: BuildContext): CanvasModel | null {
       tone: item.done ? 'green' : 'pending',
       target: { kind: 'checklist', itemId: item.id },
       tip: item.title,
+      dates: checklistDates,
     });
   });
   if (checklist.length > 6) {
@@ -904,6 +973,7 @@ export function buildTestCanvas(ctx: BuildContext): CanvasModel | null {
       style: box(398, 316, 509, 58),
       className: 'has-drill',
       target: { kind: 'test' },
+      dates: checklistDates,
     });
     if (checklist.length === 6) {
       // 保持布局稳定，不会到这里
@@ -926,6 +996,7 @@ export function buildTestCanvas(ctx: BuildContext): CanvasModel | null {
         : { value: '—', unit: '待验收' },
       tone: latestRecord ? (latestRecord.conclusion === 'PASS' ? 'green' : 'warn') : 'pending',
       target: { kind: 'test', recordId: latestRecord?.id ?? null },
+      dates: testDates,
     },
     {
       id: 'test-feedback',
@@ -941,6 +1012,7 @@ export function buildTestCanvas(ctx: BuildContext): CanvasModel | null {
       tone: feedback ? undefined : 'pending',
       target: { kind: 'feedback' },
       tip: feedback?.commentText ?? undefined,
+      dates: feedbackDates,
     },
     {
       id: 'test-evaluation',
@@ -955,6 +1027,7 @@ export function buildTestCanvas(ctx: BuildContext): CanvasModel | null {
       metric: evaluation ? { value: `${evaluation.effortDays}`, unit: '人天' } : { value: '—', unit: '未评估' },
       tone: evaluation ? undefined : 'pending',
       target: { kind: 'evaluation' },
+      dates: evaluationDates,
     },
     {
       id: 'test-code',
@@ -967,6 +1040,7 @@ export function buildTestCanvas(ctx: BuildContext): CanvasModel | null {
       tone: latestChange ? undefined : 'pending',
       drill: { kind: 'code-list' },
       target: { kind: 'codeList' },
+      dates: changeDates,
     },
     {
       id: 'test-release',
@@ -979,6 +1053,7 @@ export function buildTestCanvas(ctx: BuildContext): CanvasModel | null {
       tone: latestRelease ? 'green' : 'pending',
       drill: latestRelease ? { kind: 'release', releaseId: latestRelease.id } : undefined,
       target: { kind: 'release', releaseId: latestRelease?.id ?? null },
+      dates: releaseDates,
     },
   );
 
@@ -1030,6 +1105,14 @@ export function buildReleaseCanvas(ctx: BuildContext): CanvasModel | null {
   const publisher = personFromTask(task, release.publisherName, '发布人');
   const publisherPerson = publisher.kind === 'person' ? publisher.person : null;
   const authorTarget = linkedChange ? personFromTask(task, linkedChange.authorName, '代码作者') : null;
+  const releaseDate = ds(release.releasedAt);
+  const releaseDates = task.releases.map((item) => item.releasedAt);
+  const testDates = task.stages.filter((stage) => stage.key === 'TEST').map((stage) => stage.occurredAt);
+  const feedbackDates = ds(
+    ...task.stages.filter((stage) => stage.key === 'FEEDBACK_SUBMITTED').map((stage) => stage.occurredAt),
+    feedback?.createdAt,
+  );
+  const linkedChangeDate = ds(linkedChange?.occurredAt);
 
   const cards: CardSpec[] = [
     {
@@ -1041,6 +1124,7 @@ export function buildReleaseCanvas(ctx: BuildContext): CanvasModel | null {
       style: box(26, 152, 268, 68),
       target: { kind: 'release', releaseId: release.id },
       tip: release.releaseTag,
+      dates: releaseDate,
     },
     {
       id: 'rel-publisher',
@@ -1050,6 +1134,7 @@ export function buildReleaseCanvas(ctx: BuildContext): CanvasModel | null {
       icon: ic(UserOutlined),
       style: box(26, 232, 268, 68),
       target: { kind: 'person', person: publisherPerson, role: '发布人' },
+      dates: releaseDate,
     },
     {
       id: 'rel-env',
@@ -1059,6 +1144,7 @@ export function buildReleaseCanvas(ctx: BuildContext): CanvasModel | null {
       icon: ic(DeploymentUnitOutlined),
       style: box(26, 312, 268, 68),
       target: { kind: 'release', releaseId: release.id },
+      dates: releaseDate,
     },
     {
       id: 'rel-notes',
@@ -1072,6 +1158,7 @@ export function buildReleaseCanvas(ctx: BuildContext): CanvasModel | null {
       tags: [release.environment, release.releaseTag, linkedChange ? sha8(linkedChange.commitSha) : '未关联提交'],
       target: { kind: 'release', releaseId: release.id },
       tip: release.notes ?? release.releaseTag,
+      dates: releaseDate,
     },
     {
       id: 'rel-change',
@@ -1086,6 +1173,7 @@ export function buildReleaseCanvas(ctx: BuildContext): CanvasModel | null {
       tone: linkedChange ? undefined : 'pending',
       drill: linkedChange ? { kind: 'commit', changeId: linkedChange.id } : undefined,
       target: linkedChange ? { kind: 'code', changeId: linkedChange.id } : { kind: 'release', releaseId: release.id },
+      dates: linkedChange ? linkedChangeDate : releaseDate,
     },
     {
       id: 'rel-task',
@@ -1097,6 +1185,7 @@ export function buildReleaseCanvas(ctx: BuildContext): CanvasModel | null {
       className: 'sm',
       target: { kind: 'task' },
       tip: task.title,
+      dates: taskActivityDates(task),
     },
     {
       id: 'rel-author',
@@ -1109,6 +1198,7 @@ export function buildReleaseCanvas(ctx: BuildContext): CanvasModel | null {
       tone: linkedChange ? undefined : 'pending',
       target: authorTarget ?? { kind: 'task' },
       tip: linkedChange?.branchName ?? undefined,
+      dates: linkedChangeDate,
     },
     {
       id: 'rel-test',
@@ -1122,6 +1212,7 @@ export function buildReleaseCanvas(ctx: BuildContext): CanvasModel | null {
       tone: testTone(latestTest),
       target: { kind: 'test', recordId: latestTest?.recordId ?? null },
       tip: latestTest?.detail ?? undefined,
+      dates: testDates,
     },
     {
       id: 'rel-feedback',
@@ -1137,6 +1228,7 @@ export function buildReleaseCanvas(ctx: BuildContext): CanvasModel | null {
       tone: feedback ? undefined : 'pending',
       target: { kind: 'feedback' },
       tip: feedback?.commentText ?? undefined,
+      dates: feedbackDates,
     },
     {
       id: 'rel-publisher-card',
@@ -1148,6 +1240,7 @@ export function buildReleaseCanvas(ctx: BuildContext): CanvasModel | null {
       className: 'railed',
       metric: { value: release.publisherName, unit: '发布人' },
       target: { kind: 'person', person: publisherPerson, role: '发布人' },
+      dates: releaseDate,
     },
     {
       id: 'rel-history',
@@ -1158,6 +1251,7 @@ export function buildReleaseCanvas(ctx: BuildContext): CanvasModel | null {
       style: box(398, 472, 250, 58),
       className: 'sm',
       target: { kind: 'release', releaseId: release.id },
+      dates: releaseDates,
     },
     {
       id: 'rel-tests',
@@ -1169,6 +1263,7 @@ export function buildReleaseCanvas(ctx: BuildContext): CanvasModel | null {
       className: 'sm',
       tone: testTone(latestTest),
       target: { kind: 'test', recordId: latestTest?.recordId ?? null },
+      dates: testDates,
     },
   ];
 
@@ -1268,6 +1363,7 @@ export function buildHrCanvas(ctx: BuildContext): CanvasModel {
       metric: withMetric ? { value: day(event.occurredAt), unit: hrStatusLabel(event.status) } : undefined,
       target: { kind: 'hrEvent', eventKey: `${event.source}-${event.id}` },
       tip: event.detail ?? event.title,
+      dates: ds(event.occurredAt),
     };
   };
 
@@ -1298,6 +1394,7 @@ export function buildHrCanvas(ctx: BuildContext): CanvasModel {
         style: box(398, 316, 509, 58),
         className: 'has-drill',
         target: { kind: 'hrSummary' },
+        dates: hrList.slice(6).map((event) => event.occurredAt),
       });
     }
   }
@@ -1327,6 +1424,7 @@ export function buildHrCanvas(ctx: BuildContext): CanvasModel {
         style: box(985, 100 + 3 * 108, 280, 68),
         className: 'has-drill',
         target: { kind: 'hrSummary' },
+        dates: dirList.slice(3).map((event) => event.occurredAt),
       });
     }
   }
@@ -1342,6 +1440,7 @@ export function buildHrCanvas(ctx: BuildContext): CanvasModel {
       className: 'sm',
       tone: completed > 0 ? 'green' : 'pending',
       target: { kind: 'hrSummary' },
+      dates: hrEvents.filter((event) => event.status === 'COMPLETED').map((event) => event.occurredAt),
     },
     {
       id: 'hr-pending',
@@ -1353,6 +1452,9 @@ export function buildHrCanvas(ctx: BuildContext): CanvasModel {
       className: 'sm',
       tone: pending > 0 ? 'warn' : 'pending',
       target: pendingEvent ? { kind: 'hrEvent', eventKey: `${pendingEvent.source}-${pendingEvent.id}` } : { kind: 'hrSummary' },
+      dates: hrEvents
+        .filter((event) => event.status === 'PENDING' || event.status === 'IN_PROGRESS')
+        .map((event) => event.occurredAt),
     },
   );
 

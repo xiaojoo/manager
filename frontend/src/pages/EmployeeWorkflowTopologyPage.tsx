@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   AppstoreOutlined,
@@ -43,8 +43,9 @@ import {
   buildMilestones,
   buildTaskCanvas,
   statusLabel,
+  taskActivityDates,
 } from './workflowCanvas';
-import type { CanvasModel, CardSpec, DrillState, NodeTarget } from './workflowCanvas';
+import type { CanvasModel, CardSpec, DrillState, MilestoneTick, NodeTarget } from './workflowCanvas';
 import '../styles/topology.css';
 
 const ZONES = [
@@ -60,6 +61,19 @@ interface ToastItem {
   id: number;
   text: string;
 }
+
+interface DayTick {
+  key: string;
+  date: string;
+  display: string;
+  today: boolean;
+  milestones: MilestoneTick[];
+  dotColor: string;
+  title: string;
+}
+
+/** 时间轴展示最近 14 天（含今天），点击或拖动选择日期区间作为真实筛选条件 */
+const TICK_DAYS = 14;
 
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
 
@@ -106,8 +120,8 @@ export default function EmployeeWorkflowTopologyPage() {
   const [drill, setDrill] = useState<DrillState | null>(null);
   const [detail, setDetail] = useState<NodeTarget | null>(null);
   const [activeCard, setActiveCard] = useState<string | null>(null);
-  const [focusCard, setFocusCard] = useState<string | null>(null);
-  const [selectedTick, setSelectedTick] = useState<string | null>(null);
+  const [timeRange, setTimeRange] = useState<{ start: string; end: string } | null>(null);
+  const [dragRange, setDragRange] = useState<{ a: number; b: number } | null>(null);
 
   /* ------------------------------- 画布交互状态 ------------------------------- */
   const [query, setQuery] = useState('');
@@ -119,6 +133,7 @@ export default function EmployeeWorkflowTopologyPage() {
   const [panning, setPanning] = useState(false);
   const [canvasSize, setCanvasSize] = useState({ w: 1280, h: 500 });
   const [hoverBar, setHoverBar] = useState<number | null>(null);
+  const [band, setBand] = useState<{ left: number; width: number; days: number } | null>(null);
 
   /* ------------------------------- 浮层与提示 ------------------------------- */
   const [empOpen, setEmpOpen] = useState(false);
@@ -144,6 +159,8 @@ export default function EmployeeWorkflowTopologyPage() {
     searchParams.get('requirementId') ? Number(searchParams.get('requirementId')) : null,
   );
   const dragRef = useRef<{ x: number; y: number; ox: number; oy: number } | null>(null);
+  const ticksRef = useRef<HTMLDivElement | null>(null);
+  const tickDragRef = useRef<{ start: number; cur: number } | null>(null);
 
   useEffect(() => {
     taskIdRef.current = taskId;
@@ -414,21 +431,73 @@ export default function EmployeeWorkflowTopologyPage() {
   }, [workflow, task, bundle, drill]);
 
   const milestones = useMemo(() => (task ? buildMilestones(task) : []), [task]);
-  const ticks = useMemo(() => {
-    const list = milestones.slice(-9).map((item) => ({ ...item, today: false }));
-    list.push({
-      key: 'today',
-      label: '今天',
-      display: dayjs().format('MM/DD'),
-      occurredAt: new Date().toISOString(),
-      actorName: null,
-      detail: '实时查看',
-      focus: 'task',
-      state: 'done' as const,
-      today: true,
+  const dayTicks = useMemo<DayTick[]>(() => {
+    const today = dayjs().startOf('day');
+    return Array.from({ length: TICK_DAYS }, (_, index) => {
+      const date = today.subtract(TICK_DAYS - 1 - index, 'day');
+      const key = date.format('YYYY-MM-DD');
+      const list = milestones.filter((item) => item.occurredAt && dayjs(item.occurredAt).format('YYYY-MM-DD') === key);
+      const isToday = index === TICK_DAYS - 1;
+      let dotColor = '#c3d2de';
+      if (list.some((item) => item.state === 'rework')) dotColor = '#f5a13d';
+      else if (list.some((item) => item.focus === 'test' || item.focus === 'release' || item.focus === 'feedback')) dotColor = '#22c07a';
+      else if (list.some((item) => item.focus === 'code')) dotColor = '#2f6fed';
+      else if (list.length > 0) dotColor = '#5f8fe8';
+      else if (isToday) dotColor = '#2f6fed';
+      const events = list
+        .map((item) => `${item.label}（${item.actorName ?? '系统'} ${dayjs(item.occurredAt).format('HH:mm')}）`)
+        .join('、');
+      const title = isToday
+        ? `今天 ${date.format('MM/DD')}${events ? ` · ${events}` : ' · 暂无里程碑'} · 点击或拖动筛选时间段`
+        : `${date.format('MM/DD')}${events ? ` · ${events}` : ' · 无里程碑'} · 点击筛选，拖动选择多天`;
+      return { key, date: key, display: date.format('MM/DD'), today: isToday, milestones: list, dotColor, title };
     });
-    return list;
   }, [milestones]);
+
+  const dragIdx = useMemo(
+    () => (dragRange ? { a: Math.min(dragRange.a, dragRange.b), b: Math.max(dragRange.a, dragRange.b) } : null),
+    [dragRange],
+  );
+  const rangeIdx = useMemo(() => {
+    if (dragIdx) return dragIdx;
+    if (!timeRange) return null;
+    let a = -1;
+    let b = -1;
+    dayTicks.forEach((tick, index) => {
+      if (tick.date >= timeRange.start && tick.date <= timeRange.end) {
+        if (a < 0) a = index;
+        b = index;
+      }
+    });
+    return a >= 0 && b >= 0 ? { a, b } : null;
+  }, [dragIdx, timeRange, dayTicks]);
+  const hasBand = !!rangeIdx && rangeIdx.b > rangeIdx.a;
+
+  // 选择区间后根据真实 DOM 位置绘制与设计稿一致的蓝色区间条和「N 天」徽标
+  useLayoutEffect(() => {
+    const el = ticksRef.current;
+    if (!el || !rangeIdx || rangeIdx.b <= rangeIdx.a) {
+      setBand(null);
+      return undefined;
+    }
+    const compute = () => {
+      const nodes = el.querySelectorAll<HTMLElement>('.tick');
+      const lo = nodes[rangeIdx.a];
+      const hi = nodes[rangeIdx.b];
+      if (!lo || !hi) {
+        setBand(null);
+        return;
+      }
+      const left = lo.offsetLeft;
+      const width = hi.offsetLeft + hi.offsetWidth - left;
+      const days = dayjs(dayTicks[rangeIdx.b].date).diff(dayjs(dayTicks[rangeIdx.a].date), 'day') + 1;
+      setBand({ left, width, days });
+    };
+    compute();
+    const observer = new ResizeObserver(compute);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [rangeIdx, dayTicks]);
 
   /* ------------------------------- 交互动作 ------------------------------- */
   const selectTask = (id: number) => {
@@ -441,8 +510,6 @@ export default function EmployeeWorkflowTopologyPage() {
     fitFor(canvasSize, false);
     setDetail(null);
     setActiveCard(null);
-    setSelectedTick(null);
-    setFocusCard(null);
     setTaskOpen(false);
     const next = new URLSearchParams(searchParams);
     if (targetEmployeeId) next.set('employeeId', String(targetEmployeeId));
@@ -461,8 +528,6 @@ export default function EmployeeWorkflowTopologyPage() {
     fitFor(canvasSize, false);
     setDetail(null);
     setActiveCard(null);
-    setSelectedTick(null);
-    setFocusCard(null);
     pendingTaskRef.current = keepTaskId ?? 0;
     mountRequirementRef.current = keepTaskId ?? null;
     setTaskId(keepTaskId ?? null);
@@ -496,8 +561,6 @@ export default function EmployeeWorkflowTopologyPage() {
     setDetail(null);
     setActiveCard(null);
     setDrill(next);
-    setSelectedTick(null);
-    setFocusCard(null);
     fitFor(canvasSize, true);
     toast(`已下钻：${DRILL_TITLE[next.kind]}`);
   };
@@ -508,28 +571,145 @@ export default function EmployeeWorkflowTopologyPage() {
     const next = drill?.kind === 'commit' ? { kind: 'code-list' as const } : null;
     setDrill(next);
     fitFor(canvasSize, next != null);
-    setSelectedTick(null);
   };
 
   const drillDepth = drill ? (drill.kind === 'commit' ? 2 : 1) : 0;
 
-  const onTickClick = (tick: (typeof ticks)[number]) => {
-    setSelectedTick(tick.key);
-    if (drill) {
-      setDrill(null);
-      fitFor(canvasSize, false);
+  const inTimeRange = useCallback(
+    (value?: string | null) => {
+      if (!timeRange) return true;
+      if (!value) return false;
+      const key = dayjs(value).format('YYYY-MM-DD');
+      return key >= timeRange.start && key <= timeRange.end;
+    },
+    [timeRange],
+  );
+
+  const visibleTasks = useMemo(
+    () => (timeRange ? tasks.filter((item) => taskActivityDates(item).some((value) => inTimeRange(value))) : tasks),
+    [tasks, timeRange, inTimeRange],
+  );
+
+  const describeTimeRange = useCallback(
+    (start: string, end: string) => {
+      const days = dayjs(end).diff(dayjs(start), 'day') + 1;
+      const milestoneCount = dayTicks.reduce(
+        (count, tick) => count + (tick.date >= start && tick.date <= end ? tick.milestones.length : 0),
+        0,
+      );
+      const taskCount = tasks.filter((item) =>
+        taskActivityDates(item).some((value) => {
+          const key = dayjs(value).format('YYYY-MM-DD');
+          return key >= start && key <= end;
+        }),
+      ).length;
+      return { days, milestoneCount, taskCount };
+    },
+    [dayTicks, tasks],
+  );
+
+  const commitTickRange = useCallback(
+    (from: number, to: number) => {
+      const a = Math.min(from, to);
+      const b = Math.max(from, to);
+      const startTick = dayTicks[a];
+      const endTick = dayTicks[b];
+      if (!startTick || !endTick) return;
+      const start = startTick.date;
+      const end = endTick.date;
+      if (a === b && timeRange && timeRange.start === start && timeRange.end === end) {
+        setTimeRange(null);
+        toast(`已取消时间筛选 · ${startTick.display}`);
+        return;
+      }
+      const info = describeTimeRange(start, end);
+      setTimeRange({ start, end });
+      const span = a === b ? startTick.display : `${startTick.display} – ${endTick.display}`;
+      const summary = info.taskCount > 0 ? `${info.taskCount} 个任务有动态` : '所选时间段暂无任务动态';
+      toast(`已按时间筛选：${span} · ${info.days} 天 · ${info.milestoneCount} 个里程碑 · ${summary}`);
+    },
+    [dayTicks, describeTimeRange, timeRange, toast],
+  );
+
+  const clearTimeRange = () => {
+    setTimeRange(null);
+    setDragRange(null);
+    toast('已清除时间筛选');
+  };
+
+  const tickIndexAt = (clientX: number) => {
+    const el = ticksRef.current;
+    if (!el) return 0;
+    const nodes = el.querySelectorAll<HTMLElement>('.tick');
+    let best = 0;
+    let bestDist = Infinity;
+    nodes.forEach((node, index) => {
+      const rect = node.getBoundingClientRect();
+      const dist = Math.abs(rect.left + rect.width / 2 - clientX);
+      if (dist < bestDist) {
+        bestDist = dist;
+        best = index;
+      }
+    });
+    return best;
+  };
+
+  const onTicksPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (event.button > 0) return;
+    const target = (event.target as HTMLElement).closest<HTMLElement>('.tick');
+    if (!target) return;
+    const index = Number(target.dataset.index);
+    if (Number.isNaN(index)) return;
+    event.preventDefault();
+    tickDragRef.current = { start: index, cur: index };
+    setDragRange({ a: index, b: index });
+    try {
+      event.currentTarget.setPointerCapture(event.pointerId);
+    } catch {
+      // 忽略不支持 pointer capture 的环境
     }
-    setDetail(null);
-    setActiveCard(null);
-    setFocusCard(tick.focus);
-    window.setTimeout(() => {
-      setFocusCard((current) => (current === tick.focus ? null : current));
-    }, 3600);
-    toast(
-      tick.today
-        ? `今天 ${tick.display} · 当前实时工作流`
-        : `已定位：${tick.label} · ${tick.actorName ?? '系统'} · ${dayjs(tick.occurredAt).format('MM/DD HH:mm')}`,
-    );
+  };
+
+  const onTicksPointerMove = (event: React.PointerEvent<HTMLDivElement>) => {
+    const drag = tickDragRef.current;
+    if (!drag) return;
+    const index = tickIndexAt(event.clientX);
+    if (index !== drag.cur) {
+      drag.cur = index;
+      setDragRange({ a: drag.start, b: index });
+    }
+  };
+
+  const onTicksPointerUp = (event: React.PointerEvent<HTMLDivElement>) => {
+    const drag = tickDragRef.current;
+    if (!drag) return;
+    tickDragRef.current = null;
+    try {
+      if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+        event.currentTarget.releasePointerCapture(event.pointerId);
+      }
+    } catch {
+      // 忽略释放异常
+    }
+    setDragRange(null);
+    commitTickRange(drag.start, drag.cur);
+  };
+
+  const onTicksPointerCancel = (event: React.PointerEvent<HTMLDivElement>) => {
+    tickDragRef.current = null;
+    try {
+      if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+        event.currentTarget.releasePointerCapture(event.pointerId);
+      }
+    } catch {
+      // 忽略释放异常
+    }
+    setDragRange(null);
+  };
+
+  const onTickKeyboard = (event: React.MouseEvent<HTMLButtonElement>, index: number) => {
+    if (event.detail !== 0) return;
+    commitTickRange(index, index);
   };
 
   const onCardClick = (card: CardSpec) => {
@@ -540,9 +720,9 @@ export default function EmployeeWorkflowTopologyPage() {
   const resetFilter = () => {
     setQuery('');
     setZoneFilter('all');
-    setFocusCard(null);
-    setSelectedTick(null);
-    toast('已重置搜索与筛选');
+    setTimeRange(null);
+    setDragRange(null);
+    toast('已重置搜索、分区与时间筛选');
   };
 
   const closeDetail = () => {
@@ -572,6 +752,7 @@ export default function EmployeeWorkflowTopologyPage() {
     const days = Array.from({ length: 10 }, (_, index) => dayjs().startOf('day').subtract(9 - index, 'day'));
     const start = days[0];
     const buckets = days.map((day) => ({
+      key: day.format('YYYY-MM-DD'),
       date: day.format('MM/DD'),
       urgent: 0,
       high: 0,
@@ -609,8 +790,17 @@ export default function EmployeeWorkflowTopologyPage() {
   const canRegisterCode = isAdmin || role === 'PROJECT_ADMIN' || role === 'PROJECT_MANAGER' || role === 'EXECUTOR';
   const canRegisterRelease = isAdmin || role === 'PROJECT_ADMIN' || role === 'PROJECT_MANAGER';
 
+  const currentTaskInRange = useMemo(
+    () => !timeRange || !task || taskActivityDates(task).some((value) => inTimeRange(value)),
+    [timeRange, task, inTimeRange],
+  );
+  const rangeLabel = timeRange
+    ? `${dayjs(timeRange.start).format('MM/DD')}${timeRange.start !== timeRange.end ? ` – ${dayjs(timeRange.end).format('MM/DD')}` : ''}`
+    : '';
+
   const dimCard = (card: CardSpec) => {
     if (zoneFilter !== 'all' && card.zone !== zoneFilter) return true;
+    if (timeRange && card.dates && card.dates.length > 0 && !card.dates.some((value) => inTimeRange(value))) return true;
     const text = query.trim().toLowerCase();
     if (!text) return false;
     return !`${card.title} ${card.sub} ${card.tip ?? ''}`.toLowerCase().includes(text);
@@ -817,41 +1007,51 @@ export default function EmployeeWorkflowTopologyPage() {
           </div>
         </header>
 
-        <div className="timeline" aria-label="交付时间轴">
+        <div className="timeline" aria-label="交付时间轴（点击或拖动日期筛选）">
           <div className="zoomctl">
             <button type="button" aria-label="缩小画布" onClick={() => zoomBy(0.9)}>−</button>
             <span style={{ fontSize: 10, width: 36, textAlign: 'center', color: 'var(--ink2)' }}>{Math.round(zoom * 100)}%</span>
             <button type="button" aria-label="放大画布" onClick={() => zoomBy(1.1)}>+</button>
           </div>
-          <div className="ticks" style={{ justifyContent: 'space-between' }}>
-            {ticks.map((tick) => {
-              const dotColor = tick.state === 'rework'
-                ? '#f5a13d'
-                : tick.focus === 'test' || tick.focus === 'release' || tick.focus === 'feedback'
-                  ? '#22c07a'
-                  : tick.today
-                    ? '#2f6fed'
-                    : tick.focus === 'code'
-                      ? '#2f6fed'
-                      : '#5f8fe8';
-              const tickTitle = tick.today
-                ? `今天 ${tick.display} · 实时查看当前工作流`
-                : `${tick.label} · ${tick.actorName ?? '系统'} · ${dayjs(tick.occurredAt).format('YYYY-MM-DD HH:mm')}${tick.detail ? ` · ${tick.detail}` : ''}`;
+          <div
+            className={`ticks${dragRange ? ' ranging' : ''}${hasBand ? ' has-range' : ''}`}
+            ref={ticksRef}
+            aria-label="选择时间段筛选工作流"
+            onPointerDown={onTicksPointerDown}
+            onPointerMove={onTicksPointerMove}
+            onPointerUp={onTicksPointerUp}
+            onPointerCancel={onTicksPointerCancel}
+          >
+            {dayTicks.map((tick, index) => {
+              const endpoint = rangeIdx != null && (index === rangeIdx.a || index === rangeIdx.b);
+              const inside = rangeIdx != null && index > rangeIdx.a && index < rangeIdx.b;
               return (
                 <button
                   type="button"
                   key={tick.key}
-                  className={`tick${tick.today ? ' now' : ''}${selectedTick === tick.key ? ' sel' : ''}`}
-                  style={{ ['--tickw' as string]: '86px' }}
-                  title={tickTitle}
-                  onClick={() => onTickClick(tick)}
+                  data-date={tick.date}
+                  data-index={index}
+                  className={`tick${tick.today ? ' now' : ''}${endpoint ? ' sel' : ''}${inside ? ' inr' : ''}`}
+                  title={tick.title}
+                  aria-pressed={rangeIdx != null && index >= rangeIdx.a && index <= rangeIdx.b}
+                  onClick={(event) => onTickKeyboard(event, index)}
                 >
                   {tick.today && <span className="nowbadge">今天</span>}
-                  <span className="dot" style={{ background: dotColor }} />
+                  <span className="dot" style={{ background: tick.dotColor }} />
                   <span className="t">{tick.display}</span>
                 </button>
               );
             })}
+            <div
+              className="trange"
+              aria-hidden="true"
+              style={band ? { left: band.left, width: band.width } : undefined}
+            >
+              <i className="band" />
+              <i className="h l" />
+              <i className="h r" />
+              <span className="bdg">{band ? `${band.days} 天` : ''}</span>
+            </div>
           </div>
           <div className="viewctl">
             <button
@@ -969,6 +1169,17 @@ export default function EmployeeWorkflowTopologyPage() {
                       </div>
                     )}
                   </div>
+                  {timeRange && (
+                    <button
+                      type="button"
+                      className="chip time on"
+                      title="点击清除时间筛选"
+                      aria-label="清除时间筛选"
+                      onClick={clearTimeRange}
+                    >
+                      时间 {rangeLabel} <span className="x">×</span>
+                    </button>
+                  )}
                   <button type="button" className="chip reset" onClick={resetFilter}>
                     重置
                   </button>
@@ -983,6 +1194,14 @@ export default function EmployeeWorkflowTopologyPage() {
                   </button>
                   <span className="crumb">{drillCrumb}</span>
                   <span className="lv">第 {drillDepth} 级下钻</span>
+                </div>
+              )}
+
+              {timeRange && model && !drill && !currentTaskInRange && (
+                <div className="timehint" role="status" onClick={(event) => event.stopPropagation()}>
+                  <i />
+                  当前任务在 {rangeLabel} 无动态
+                  {visibleTasks.length > 0 ? ` · 下方 ${visibleTasks.length} 个任务有动态` : ' · 可拖动时间轴重选时段'}
                 </div>
               )}
 
@@ -1013,7 +1232,6 @@ export default function EmployeeWorkflowTopologyPage() {
                         card.tone ?? '',
                         card.drill ? 'has-drill' : '',
                         dim ? 'dim' : '',
-                        focusCard === card.id ? 'hl' : '',
                         activeCard === card.id ? 'sel' : '',
                       ].filter(Boolean).join(' ');
                       return (
@@ -1150,7 +1368,7 @@ export default function EmployeeWorkflowTopologyPage() {
               </div>
 
               {!drill && (
-                <div className="hint">拖拽平移 · 滚轮缩放 · 点击节点查看详情 · 点「下钻」看更细一级</div>
+                <div className="hint">拖拽平移 · 滚轮缩放 · 点击节点查看详情 · 点「下钻」看更细一级 · 时间轴可点击或拖动筛选</div>
               )}
               <div className="canvas-note">
                 <i />
@@ -1202,8 +1420,8 @@ export default function EmployeeWorkflowTopologyPage() {
                           <div className="bars" onMouseLeave={() => setHoverBar(null)}>
                             {chart.buckets.map((bucket, index) => (
                               <div
-                                className="cb"
-                                key={bucket.date}
+                                className={`cb${timeRange && !(bucket.key >= timeRange.start && bucket.key <= timeRange.end) ? ' off' : ''}`}
+                                key={bucket.key}
                                 title={`${bucket.date} · 新增 ${bucket.urgent + bucket.high + bucket.normal}`}
                                 onMouseEnter={() => setHoverBar(index)}
                               >
@@ -1239,7 +1457,9 @@ export default function EmployeeWorkflowTopologyPage() {
                       <div className="ttl">
                         <span className="topology-icon"><DatabaseOutlined /></span>
                         交付概览
-                        <span className="meta">{tasks.length} 个关联任务 · 实时</span>
+                        <span className="meta">
+                          {timeRange ? `筛选后 ${visibleTasks.length} / ${tasks.length} 个关联任务` : `${tasks.length} 个关联任务`} · 实时
+                        </span>
                       </div>
                       <div className="tools">
                         <button type="button" title="刷新" onClick={onRefresh}><ReloadOutlined /></button>
@@ -1260,14 +1480,14 @@ export default function EmployeeWorkflowTopologyPage() {
                           </tr>
                         </thead>
                         <tbody>
-                          {tasks.length === 0 && (
+                          {visibleTasks.length === 0 && (
                             <tr>
                               <td colSpan={5} style={{ textAlign: 'center', color: 'var(--ink3)', padding: '18px 0' }}>
-                                暂无关联任务
+                                {timeRange ? `所选时间段（${rangeLabel}）内暂无任务动态` : '暂无关联任务'}
                               </td>
                             </tr>
                           )}
-                          {tasks.map((item) => (
+                          {visibleTasks.map((item) => (
                             <tr
                               key={item.id}
                               data-task={item.id}
