@@ -7,9 +7,7 @@ import {
   CheckOutlined,
   DatabaseOutlined,
   DownOutlined,
-  EllipsisOutlined,
-  ExpandOutlined,
-  FullscreenOutlined,
+    FullscreenOutlined,
   InboxOutlined,
   LeftOutlined,
   LineChartOutlined,
@@ -1545,9 +1543,6 @@ export default function EmployeeWorkflowTopologyPage() {
                       </div>
                       <div className="tools">
                         <button type="button" data-tip="刷新图表" onClick={onRefresh}><ReloadOutlined /></button>
-                        <button type="button" data-tip="图表说明" onClick={() => toast('按近 10 天创建的需求统计；悬停柱内色块查看该优先级的具体数量，鼠标移开即隐藏')}>
-                          <EllipsisOutlined />
-                        </button>
                       </div>
                     </div>
                     <div className="chartbody">
@@ -1661,9 +1656,6 @@ export default function EmployeeWorkflowTopologyPage() {
                       </div>
                       <div className="tools">
                         <button type="button" data-tip="刷新" onClick={onRefresh}><ReloadOutlined /></button>
-                        <button type="button" data-tip="展开" onClick={() => toast(`当前展示 ${workflow?.employee.name ?? ''} 的全部 ${tasks.length} 个关联任务`)}>
-                          <ExpandOutlined />
-                        </button>
                       </div>
                     </div>
                     <div className="tablescroll">
