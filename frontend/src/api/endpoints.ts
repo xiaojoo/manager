@@ -1,6 +1,8 @@
 import { http } from './http';
 import type {
   AcceptanceConclusion,
+  AttachmentResponse,
+  AttachmentScope,
   AuditLogResponse,
   AuthMeResponse,
   CodeChangePayload,
@@ -139,7 +141,19 @@ export interface RequirementFormPayload {
   businessOwnerId?: number | null;
   dueDate?: string | null;
   acceptanceCriteria?: string;
+  attachmentIds?: number[];
 }
+
+// ------------------------------------------------------------------ 附件
+
+export const attachmentApi = {
+  upload: (file: File, scope: AttachmentScope) => {
+    const form = new FormData();
+    form.append('file', file);
+    return http.upload<AttachmentResponse>('/attachments', form, { scope });
+  },
+  content: (id: number) => http.blob(`/attachments/${id}/content`),
+};
 
 const ACTION_PATHS: Partial<Record<RequirementAction, string>> = {
   SUBMIT: 'submit',
@@ -189,7 +203,7 @@ export const evaluationApi = {
   ) => http.put<EvaluationBundleResponse>(`/requirements/${requirementId}/checklist`, { items }),
   decideAcceptance: (
     requirementId: number,
-    payload: { conclusion: AcceptanceConclusion; qualityScore: number; comment?: string },
+    payload: { conclusion: AcceptanceConclusion; qualityScore: number; comment?: string; attachmentIds?: number[] },
   ) => http.post<EvaluationBundleResponse>(`/requirements/${requirementId}/acceptance`, payload),
   submitFeedback: (
     requirementId: number,

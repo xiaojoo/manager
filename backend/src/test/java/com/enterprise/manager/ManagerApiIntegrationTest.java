@@ -16,9 +16,11 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
+import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.test.web.servlet.request.MockMultipartHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
 import java.nio.charset.StandardCharsets;
@@ -28,8 +30,10 @@ import java.util.Set;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -178,16 +182,39 @@ class ManagerApiIntegrationTest {
     @Test
     @Order(3)
     void requirementWorkflowWithEvaluationAcceptanceAndFeedback() throws Exception {
-        // 1. 提出人创建需求草稿
+        // 1. 提出人先上传新建需求附件，再创建需求草稿并绑定附件
+        byte[] pngBytes = new byte[]{(byte) 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3};
+        perform(multipart("/api/attachments")
+                .file(new MockMultipartFile("file", "run.exe", "application/octet-stream", new byte[]{1}))
+                .param("scope", "REQUIREMENT"), REQ)
+                .andExpect(status().isBadRequest());
+        String reqUpload = ok(perform(multipart("/api/attachments")
+                .file(new MockMultipartFile("file", "需求说明.png", "image/png", pngBytes))
+                .param("scope", "REQUIREMENT"), REQ)
+                .andExpect(jsonPath("$.data.kind").value("IMAGE"))
+                .andExpect(jsonPath("$.data.scope").value("REQUIREMENT"))
+                .andExpect(jsonPath("$.data.originalName").value("需求说明.png")));
+        Long reqAttachmentId = longValue(reqUpload, "$.data.id");
+
         String created = ok(perform(post("/api/requirements").contentType(MediaType.APPLICATION_JSON)
                 .content("""
                         {"projectId":%d,"title":"集成测试需求：统一登录","description":"端到端验证需求工作流",
                          "requirementType":"FEATURE","priority":"HIGH","businessOwnerId":%d,
-                         "dueDate":"2027-01-15","acceptanceCriteria":"登录可用"}
-                        """.formatted(projectId, reqId)), REQ)
+                         "dueDate":"2027-01-15","acceptanceCriteria":"登录可用","attachmentIds":[%d]}
+                        """.formatted(projectId, reqId, reqAttachmentId)), REQ)
                 .andExpect(jsonPath("$.data.status").value("DRAFT"))
+                .andExpect(jsonPath("$.data.attachments.length()").value(1))
+                .andExpect(jsonPath("$.data.attachments[0].originalName").value("需求说明.png"))
+                .andExpect(jsonPath("$.data.attachments[0].requirementId").isNumber())
                 .andExpect(jsonPath("$.data.viewerActions[?(@ == 'SUBMIT')]").exists()));
         requirementId = longValue(created, "$.data.id");
+        byte[] downloaded = mockMvc.perform(get("/api/attachments/{id}/content", reqAttachmentId)
+                        .header("X-Dev-User", REQ))
+                .andExpect(status().isOk())
+                .andExpect(content().contentType("image/png"))
+                .andReturn().getResponse().getContentAsByteArray();
+        assertThat(downloaded).isEqualTo(pngBytes);
+        perform(get("/api/attachments/{id}/content", reqAttachmentId), OUTSIDER).andExpect(status().isForbidden());
 
         // 2. 非参与方（同项目执行人但不是提出人）不能提交 → 403
         perform(post("/api/requirements/{id}/submit", requirementId), DEV).andExpect(status().isForbidden());
@@ -264,12 +291,31 @@ class ManagerApiIntegrationTest {
                 .content("""
                         {"conclusion":"PASS","qualityScore":4}
                         """), DEV).andExpect(status().isForbidden());
-        ok(perform(post("/api/requirements/{id}/acceptance", requirementId).contentType(MediaType.APPLICATION_JSON)
+        // 验收通过时上传图片/文档附件，绑定到本轮验收记录并可被项目成员下载
+        byte[] reportBytes = "%PDF-1.4 acceptance report".getBytes(StandardCharsets.UTF_8);
+        String accUpload = ok(perform(multipart("/api/attachments")
+                .file(new MockMultipartFile("file", "验收报告.pdf", "application/pdf", reportBytes))
+                .param("scope", "ACCEPTANCE"), QA)
+                .andExpect(jsonPath("$.data.kind").value("DOCUMENT"))
+                .andExpect(jsonPath("$.data.scope").value("ACCEPTANCE")));
+        Long accAttachmentId = longValue(accUpload, "$.data.id");
+        String accepted = ok(perform(post("/api/requirements/{id}/acceptance", requirementId)
+                .contentType(MediaType.APPLICATION_JSON)
                 .content("""
-                        {"conclusion":"PASS","qualityScore":4,"comment":"复验通过"}
-                        """), QA)
+                        {"conclusion":"PASS","qualityScore":5,"comment":"测试通过，附验收报告","attachmentIds":[%d]}
+                        """.formatted(accAttachmentId)), QA)
                 .andExpect(jsonPath("$.data.acceptanceRecords.length()").value(2))
-                .andExpect(jsonPath("$.data.acceptanceRecords[0].reviewRound").value(2)));
+                .andExpect(jsonPath("$.data.acceptanceRecords[0].reviewRound").value(2))
+                .andExpect(jsonPath("$.data.acceptanceRecords[0].attachments.length()").value(1))
+                .andExpect(jsonPath("$.data.acceptanceRecords[0].attachments[0].originalName").value("验收报告.pdf")));
+        assertThat(accepted).contains("验收报告.pdf");
+        byte[] reportDownloaded = mockMvc.perform(get("/api/attachments/{id}/content", accAttachmentId)
+                        .header("X-Dev-User", REQ))
+                .andExpect(status().isOk())
+                .andExpect(content().contentType("application/pdf"))
+                .andReturn().getResponse().getContentAsByteArray();
+        assertThat(reportDownloaded).isEqualTo(reportBytes);
+        perform(get("/api/attachments/{id}/content", accAttachmentId), OUTSIDER).andExpect(status().isForbidden());
 
         // 11. 需求已变为 DONE；仅提出人可反馈，且每个需求仅一次
         ok(perform(get("/api/requirements/{id}", requirementId), REQ)
@@ -479,6 +525,13 @@ class ManagerApiIntegrationTest {
     // ------------------------------------------------------------------ 辅助
 
     private ResultActions perform(MockHttpServletRequestBuilder builder, String employeeNo) throws Exception {
+        if (employeeNo != null) {
+            builder.header("X-Dev-User", employeeNo);
+        }
+        return mockMvc.perform(builder);
+    }
+
+    private ResultActions perform(MockMultipartHttpServletRequestBuilder builder, String employeeNo) throws Exception {
         if (employeeNo != null) {
             builder.header("X-Dev-User", employeeNo);
         }

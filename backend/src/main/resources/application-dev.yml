@@ -25,6 +25,9 @@ app:
   outbox:
     enabled: true
     poll-interval-ms: 5000
+  storage:
+    # TODO(distributed-storage): 当前本地目录仅用于开发演示，后续替换为分布式对象存储实现
+    local-root: ${UPLOAD_LOCAL_ROOT:./data/uploads}
 
 logging:
   level:

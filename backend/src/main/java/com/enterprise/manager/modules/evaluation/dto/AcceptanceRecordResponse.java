@@ -1,9 +1,11 @@
 package com.enterprise.manager.modules.evaluation.dto;
 
+import com.enterprise.manager.modules.attachment.api.AttachmentResponse;
 import com.enterprise.manager.modules.evaluation.enums.AcceptanceConclusion;
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.List;
 
 public record AcceptanceRecordResponse(
         Long id,
@@ -15,5 +17,6 @@ public record AcceptanceRecordResponse(
         int qualityScore,
         BigDecimal completionPercent,
         String commentText,
-        Instant createdAt) {
+        Instant createdAt,
+        List<AttachmentResponse> attachments) {
 }

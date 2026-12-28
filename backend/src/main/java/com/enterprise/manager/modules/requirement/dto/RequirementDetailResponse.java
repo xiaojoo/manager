@@ -1,5 +1,6 @@
 package com.enterprise.manager.modules.requirement.dto;
 
+import com.enterprise.manager.modules.attachment.api.AttachmentResponse;
 import com.enterprise.manager.modules.requirement.enums.RequirementPriority;
 import com.enterprise.manager.modules.requirement.enums.RequirementStatus;
 import com.enterprise.manager.modules.requirement.enums.RequirementType;
@@ -39,5 +40,6 @@ public record RequirementDetailResponse(
         Instant submittedAt,
         Instant startedAt,
         Instant completedAt,
-        List<RequirementAction> viewerActions) {
+        List<RequirementAction> viewerActions,
+        List<AttachmentResponse> attachments) {
 }

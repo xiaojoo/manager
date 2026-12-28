@@ -27,6 +27,7 @@ import {
 import dayjs, { type Dayjs } from 'dayjs';
 import { Link } from 'react-router-dom';
 import {
+  attachmentApi,
   evaluationApi,
   projectApi,
   requirementApi,
@@ -43,6 +44,8 @@ import type {
   RequirementDetailResponse,
 } from '../api/types';
 import { useAuth } from '../auth/AuthContext';
+import AttachmentPicker from '../components/AttachmentPicker';
+import AttachmentList from '../components/AttachmentList';
 import {
   ACTION_LABEL,
   ACTIVITY_META,
@@ -112,6 +115,8 @@ export default function RequirementDetailDrawer({ open, requirementId, onClose, 
   const [activities, setActivities] = useState<RequirementActivityResponse[]>([]);
   const [commentText, setCommentText] = useState('');
   const [submittingComment, setSubmittingComment] = useState(false);
+  const [dialogSubmitting, setDialogSubmitting] = useState(false);
+  const [acceptFiles, setAcceptFiles] = useState<File[]>([]);
   const [dialog, setDialog] = useState<DialogState>(null);
   const [checklistDraft, setChecklistDraft] = useState<ChecklistDraft[]>([]);
   const [checklistDirty, setChecklistDirty] = useState(false);
@@ -249,6 +254,7 @@ export default function RequirementDetailDrawer({ open, requirementId, onClose, 
     }
     if (dialog.kind === 'accept') {
       dialogForm.setFieldsValue({ qualityScore: 4 });
+      setAcceptFiles([]);
     }
     // 仅在打开/切换弹窗类型时回填
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -258,6 +264,7 @@ export default function RequirementDetailDrawer({ open, requirementId, onClose, 
     if (!dialog || requirementId == null) return;
     try {
       const values = await dialogForm.validateFields();
+      setDialogSubmitting(true);
       switch (dialog.kind) {
         case 'edit': {
           const payload: Omit<RequirementFormPayload, 'projectId'> = {
@@ -297,20 +304,29 @@ export default function RequirementDetailDrawer({ open, requirementId, onClose, 
           });
           message.success('实施前评估已保存');
           break;
-        case 'accept':
+        case 'accept': {
+          const attachmentIds: number[] = [];
+          for (const file of acceptFiles) {
+            const uploaded = await attachmentApi.upload(file, 'ACCEPTANCE');
+            attachmentIds.push(uploaded.id);
+          }
           await evaluationApi.decideAcceptance(requirementId, {
             conclusion: dialog.conclusion,
             qualityScore: values.qualityScore,
             comment: values.comment?.trim() || undefined,
+            attachmentIds,
           });
           message.success(dialog.conclusion === 'PASS' ? '验收通过，需求已完成' : '已退回返工');
           break;
+        }
       }
       setDialog(null);
       await refreshAll();
     } catch (err) {
       if (err && typeof err === 'object' && 'errorFields' in err) return;
       message.error(describeError(err));
+    } finally {
+      setDialogSubmitting(false);
     }
   };
 
@@ -557,6 +573,8 @@ export default function RequirementDetailDrawer({ open, requirementId, onClose, 
                       <div className="pre-block">{detail.description || '（未填写）'}</div>
                       <div className="detail-section-title">验收标准</div>
                       <div className="pre-block">{detail.acceptanceCriteria || '（未填写）'}</div>
+                      <div className="detail-section-title">需求附件</div>
+                      <AttachmentList attachments={detail.attachments ?? []} emptyText="暂无需求附件" />
                     </>
                   ),
                 },
@@ -749,6 +767,14 @@ export default function RequirementDetailDrawer({ open, requirementId, onClose, 
                                 清单完成度 {Number(record.completionPercent)}%
                               </div>
                               {record.commentText && <div style={{ marginTop: 4 }}>{record.commentText}</div>}
+                              {record.attachments && record.attachments.length > 0 && (
+                                <div style={{ marginTop: 8 }}>
+                                  <div className="muted" style={{ fontSize: 12, marginBottom: 4 }}>
+                                    {record.conclusion === 'PASS' ? '测试通过附件' : '返工附件'}
+                                  </div>
+                                  <AttachmentList attachments={record.attachments} compact />
+                                </div>
+                              )}
                             </div>
                           ))}
                         </div>
@@ -912,10 +938,11 @@ export default function RequirementDetailDrawer({ open, requirementId, onClose, 
       <Modal
         open={dialog !== null}
         title={dialogTitle}
-        onCancel={() => setDialog(null)}
+        onCancel={() => { if (!dialogSubmitting) setDialog(null); }}
         onOk={() => void submitDialog()}
         okText="确认"
         cancelText="取消"
+        confirmLoading={dialogSubmitting}
         okButtonProps={{ danger: dialog?.kind === 'accept' && dialog.conclusion === 'REWORK' }}
         destroyOnHidden
       >
@@ -1050,6 +1077,21 @@ export default function RequirementDetailDrawer({ open, requirementId, onClose, 
                 rules={dialog.conclusion === 'REWORK' ? [{ required: true, message: '退回返工必须填写理由' }] : []}
               >
                 <TextArea rows={3} maxLength={1000} />
+              </Form.Item>
+              <Form.Item
+                label={dialog.conclusion === 'PASS' ? '测试通过附件（图片、文档）' : '返工说明附件（图片、文档）'}
+                style={{ marginBottom: 4 }}
+              >
+                <AttachmentPicker
+                  files={acceptFiles}
+                  onChange={setAcceptFiles}
+                  disabled={dialogSubmitting}
+                  hint={
+                    dialog.conclusion === 'PASS'
+                      ? '可上传测试截图、验收报告等图片或文档，单个不超过 20MB，最多 10 个'
+                      : '可上传问题截图或返工说明文档，单个不超过 20MB，最多 10 个'
+                  }
+                />
               </Form.Item>
             </>
           )}

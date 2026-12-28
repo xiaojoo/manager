@@ -205,7 +205,7 @@ public class DemoDataSeeder implements ApplicationRunner {
                 "完成登录页改版、SSO 联调与自查"), cu(wangqiang));
         requirementService.submitAcceptance(r1.id(), cu(wangqiang));
         evaluationService.decideAcceptance(r1.id(), new AcceptanceDecisionRequest(AcceptanceConclusion.PASS, 5,
-                "登录链路与 SSO 均符合验收标准，通过"), cu(liuyang));
+                "登录链路与 SSO 均符合验收标准，通过", null), cu(liuyang));
         evaluationService.submitFeedback(r1.id(), new FeedbackRequest(5, 4, "交付质量高，响应及时"), cu(lina));
         backdate(r1.id(), 9, 2);
 
@@ -229,7 +229,7 @@ public class DemoDataSeeder implements ApplicationRunner {
         requirementService.resume(r2.id(), cu(zhaomin));
         requirementService.submitAcceptance(r2.id(), cu(zhaomin));
         evaluationService.decideAcceptance(r2.id(), new AcceptanceDecisionRequest(AcceptanceConclusion.REWORK, 3,
-                "小屏下表单存在横向溢出，请按清单补齐后重新提交验收"), cu(liuyang));
+                "小屏下表单存在横向溢出，请按清单补齐后重新提交验收", null), cu(liuyang));
         backdate(r2.id(), 7, null);
 
         // R3 进行中（含部分完成的验收清单）
@@ -367,7 +367,7 @@ public class DemoDataSeeder implements ApplicationRunner {
                 "完成三层建模与口径评审"), cu(wangqiang));
         requirementService.submitAcceptance(r13.id(), cu(wangqiang));
         evaluationService.decideAcceptance(r13.id(), new AcceptanceDecisionRequest(AcceptanceConclusion.PASS, 4,
-                "分层建模符合规范，验收通过"), cu(liuyang));
+                "分层建模符合规范，验收通过", null), cu(liuyang));
         evaluationService.submitFeedback(r13.id(), new FeedbackRequest(4, 5, "口径清晰，交付及时"), cu(sunlei));
         backdate(r13.id(), 9, 3);
 
@@ -605,7 +605,7 @@ public class DemoDataSeeder implements ApplicationRunner {
                                             EmployeeResponse businessOwner, LocalDate dueDate,
                                             String acceptanceCriteria) {
         return requirementService.create(new CreateRequirementRequest(projectId, title, description, type, priority,
-                businessOwner == null ? null : businessOwner.id(), dueDate, acceptanceCriteria), cu(actor));
+                businessOwner == null ? null : businessOwner.id(), dueDate, acceptanceCriteria, null), cu(actor));
     }
 
     /**

@@ -7,6 +7,7 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 
 import java.time.LocalDate;
+import java.util.List;
 
 public record CreateRequirementRequest(
         @NotNull(message = "所属项目不能为空")
@@ -30,5 +31,8 @@ public record CreateRequirementRequest(
         LocalDate dueDate,
 
         @Size(max = 4000, message = "验收标准不超过 4000 字")
-        String acceptanceCriteria) {
+        String acceptanceCriteria,
+
+        @Size(max = 10, message = "单次最多上传 10 个附件")
+        List<Long> attachmentIds) {
 }

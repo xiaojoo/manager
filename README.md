@@ -11,12 +11,12 @@ manager/
 │       ├── common/          # 统一响应、异常处理、分页
 │       ├── security/        # dev 请求头 / OIDC 双模式认证
 │       └── modules/         # identity / project / requirement / evaluation
-│                            # notification / audit / report / topology
+│                            # attachment / notification / audit / report / topology
 ├── frontend/                # React 前端（端口 5173，/api 代理到 8080）
 │   └── src/
 │       ├── api/             # http 封装、DTO 类型、接口定义
 │       ├── auth/            # 身份上下文（开发模式可切换用户）
-│       ├── components/      # 布局、通知铃铛、吞吐图
+│       ├── components/      # 布局、通知铃铛、吞吐图、附件选择与预览列表
 │       ├── pages/           # 总览、员工工作流拓扑、需求、项目、成员与权限、审计
 │       ├── styles/          # 浅蓝玻璃拟态主题
 │       └── ui/              # 枚举元数据、标签、时间格式化
@@ -42,7 +42,7 @@ npm install
 npm run dev          # http://127.0.0.1:5173
 ```
 
-Flyway 按版本建立业务表、代码与 HR 记录、文件明细和发布记录。员工表与部门表均为空且 `app.demo-data.enabled=true` 时，`DemoDataSeeder` 初始化演示数据。开发库中的记录会跨重启保留。
+Flyway 按版本建立业务表、代码与 HR 记录、文件明细、发布记录和附件表。员工表与部门表均为空且 `app.demo-data.enabled=true` 时，`DemoDataSeeder` 初始化演示数据。开发库中的记录会跨重启保留。
 
 ### 常用命令
 
@@ -82,6 +82,7 @@ Flyway 按版本建立业务表、代码与 HR 记录、文件明细和发布记
 - **权限模型**：平台角色（`PLATFORM_ADMIN` / `ORG_ADMIN`）与项目角色（`PROJECT_ADMIN` / `PROJECT_MANAGER` / `ACCEPTOR` / `EXECUTOR`）分离。需求可见范围仅限项目成员；平台管理员可只读查看全局并对 Outbox 运维；审计日志对平台管理员与组织管理员开放。
 - **需求工作流**：`DRAFT → SUBMITTED → TRIAGE → OPEN → IN_PROGRESS → IN_REVIEW → DONE`，并支持 `REJECTED / ON_HOLD / REWORK / CANCELLED` 与重开；领取采用原子更新防止并发重复领取；转派、挂起、拒绝、重开、取消均需填写理由并留痕。
 - **实施前评估与验收**：业务价值 / 紧急度 / 工作量估算；带权重的验收清单自动计算完成度；验收结论 `PASS` 进入 `DONE`，`REWORK` 退回第 N+1 轮；完成后提出人可提交满意度与及时性反馈。
+- **附件上传**：新建需求与验收（测试通过 / 返工说明）支持上传图片和常用文档（单个 ≤20MB、最多 10 个），在需求详情与验收记录中可预览、下载；元数据落 `attachments` 表，文件通过独立 `FileStorage` 端口存储。当前以 `LocalFileStorage` 写入本机 `app.storage.local-root` 作为占位实现，分布式对象存储适配器以 `TODO(distributed-storage)` 标记，后续替换实现并切换配置即可。
 - **审计与 Outbox**：所有写操作记录审计日志（动作、资源、前后值、理由）；领域事件与业务同事务写入 Outbox，由后台调度器异步派发（`PENDING → SENT / FAILED`，支持人工重试）。
 - **外部身份映射**：员工可绑定企业微信 / 钉钉 / 飞书 / Keycloak 上游 / HR / LDAP / Discourse 账号，同一提供方 + 租户 + 外部用户 ID 唯一。
 
@@ -91,7 +92,7 @@ Flyway 按版本建立业务表、代码与 HR 记录、文件明细和发布记
 | --- | --- | --- |
 | `/overview` | 平台总览 | 近 7/14/30 天 KPI、需求吞吐趋势、状态 / 优先级分布、项目概览、成员负载 |
 | `/topology` | 工作流拓扑 | 按设计稿画布展示员工手上一个任务的工作流：发起者、执行人、参与者、测试/验收、最终发布、交付反馈与 HR 流程；可逐级下钻到代码变更 → 提交改动文件与统一差异、测试验收、发布与 HR 流程。支持 `employeeId`、`requirementId` 定位 |
-| `/requirements` | 需求收件箱 | 项目 / 状态（多选）/ 优先级 / 关键字 / 逾期 / 待领取筛选、排序、分页；新建需求；详情抽屉（详情、评估与验收、评论、动态） |
+| `/requirements` | 需求收件箱 | 项目 / 状态（多选）/ 优先级 / 关键字 / 逾期 / 待领取筛选、排序、分页；新建需求（可上传图片/文档附件）；详情抽屉（详情与需求附件、评估与验收含测试通过附件、评论、动态） |
 | `/projects` | 项目与任务 | 项目列表、成员与角色维护、新建 / 编辑项目、跳转项目需求 |
 | `/org` | 成员与权限 | 员工目录（搜索、筛选、新建、编辑、停用 / 启用、平台角色）、外部账号映射抽屉、部门结构维护 |
 | `/audit` | 审计与监控 | 审计日志筛选与前后值展开、Outbox 事件列表 / 负载查看 / 重试（按角色显示权限提示） |
@@ -109,7 +110,7 @@ Flyway 按版本建立业务表、代码与 HR 记录、文件明细和发布记
 `backend/src/main/resources/`：
 
 - `application.yml`：默认配置（默认 profile `dev`、端口 8080、安全模式、Outbox 轮询参数）。
-- `application-dev.yml`：PostgreSQL 持久化开发库、空库初始化演示数据。
+- `application-dev.yml`：PostgreSQL 持久化开发库、空库初始化演示数据；`app.storage.local-root` 配置附件本地存储目录（默认 `./data/uploads`，已在 `.gitignore` 忽略）。
 - `application-test.yml`：测试专用随机 H2 库、关闭演示数据与 Outbox 轮询。
 - `application-prod.yml`：PostgreSQL + Keycloak OIDC，通过环境变量注入 `DB_URL`、`DB_USERNAME`、`DB_PASSWORD`、`KEYCLOAK_ISSUER_URI`、`KEYCLOAK_JWK_SET_URI`、`ALLOWED_ORIGINS` 等。
 

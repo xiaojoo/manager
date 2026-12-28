@@ -19,6 +19,8 @@ app:
     enabled: false
   outbox:
     enabled: false
+  storage:
+    local-root: ./target/test-uploads
 
 logging:
   level:

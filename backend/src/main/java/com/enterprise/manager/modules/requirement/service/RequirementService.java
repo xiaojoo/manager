@@ -5,6 +5,7 @@ import com.enterprise.manager.common.exception.BadRequestException;
 import com.enterprise.manager.common.exception.ConflictException;
 import com.enterprise.manager.common.exception.ForbiddenException;
 import com.enterprise.manager.common.exception.NotFoundException;
+import com.enterprise.manager.modules.attachment.api.AttachmentApi;
 import com.enterprise.manager.modules.audit.api.AuditEntry;
 import com.enterprise.manager.modules.audit.api.AuditRecorder;
 import com.enterprise.manager.modules.identity.api.EmployeeRef;
@@ -78,6 +79,7 @@ public class RequirementService implements RequirementCommandApi {
     private final IdentityQueryApi identityQueryApi;
     private final AuditRecorder auditRecorder;
     private final ApplicationEventPublisher eventPublisher;
+    private final AttachmentApi attachmentApi;
 
     public RequirementService(RequirementRepository requirementRepository,
                               RequirementCommentRepository commentRepository,
@@ -85,7 +87,8 @@ public class RequirementService implements RequirementCommandApi {
                               ProjectAccessApi projectAccessApi,
                               IdentityQueryApi identityQueryApi,
                               AuditRecorder auditRecorder,
-                              ApplicationEventPublisher eventPublisher) {
+                              ApplicationEventPublisher eventPublisher,
+                              AttachmentApi attachmentApi) {
         this.requirementRepository = requirementRepository;
         this.commentRepository = commentRepository;
         this.activityRepository = activityRepository;
@@ -93,6 +96,7 @@ public class RequirementService implements RequirementCommandApi {
         this.identityQueryApi = identityQueryApi;
         this.auditRecorder = auditRecorder;
         this.eventPublisher = eventPublisher;
+        this.attachmentApi = attachmentApi;
     }
 
     // ------------------------------------------------------------------ 查询
@@ -220,10 +224,14 @@ public class RequirementService implements RequirementCommandApi {
         requirement.setDueDate(request.dueDate());
         requirement.setAcceptanceCriteria(trimToNull(request.acceptanceCriteria()));
         requirement = requirementRepository.save(requirement);
+        int attachmentCount = request.attachmentIds() == null ? 0 : new LinkedHashSet<>(request.attachmentIds()).size();
+        attachmentApi.bindToRequirement(request.attachmentIds(), requirement.getId(), project.id(), actor.employeeId());
 
         activityRepository.save(new RequirementActivity(requirement.getId(), actor.employeeId(),
-                ActivityType.CREATED, null, RequirementStatus.DRAFT, "创建需求草稿"));
-        audit(actor, "REQUIREMENT_CREATED", requirement, "创建需求「" + abbreviate(requirement.getTitle(), 80) + "」",
+                ActivityType.CREATED, null, RequirementStatus.DRAFT,
+                "创建需求草稿" + (attachmentCount > 0 ? "（含 " + attachmentCount + " 个附件）" : "")));
+        audit(actor, "REQUIREMENT_CREATED", requirement, "创建需求「" + abbreviate(requirement.getTitle(), 80) + "」"
+                + (attachmentCount > 0 ? "（含 " + attachmentCount + " 个附件）" : ""),
                 null, snapshot(requirement), null);
         return toDetail(requirement, actor);
     }
@@ -839,7 +847,7 @@ public class RequirementService implements RequirementCommandApi {
                 r.getSpentHours(), r.getHoldPreviousStatus(), r.getDuplicateOfId(),
                 r.getCreatedBy(), nameOf(people, r.getCreatedBy()),
                 r.getCreatedAt(), r.getUpdatedAt(), r.getSubmittedAt(), r.getStartedAt(), r.getCompletedAt(),
-                actions);
+                actions, attachmentApi.listForRequirement(r.getId()));
     }
 
     private static Sort parseSort(String sort) {

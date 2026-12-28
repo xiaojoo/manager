@@ -17,7 +17,7 @@ import {
 import { PlusOutlined, ReloadOutlined, SearchOutlined } from '@ant-design/icons';
 import { useSearchParams } from 'react-router-dom';
 import dayjs, { type Dayjs } from 'dayjs';
-import { projectApi, requirementApi, type RequirementQuery } from '../api/endpoints';
+import { attachmentApi, projectApi, requirementApi, type RequirementQuery } from '../api/endpoints';
 import { describeError } from '../api/http';
 import type {
   ProjectMemberResponse,
@@ -28,6 +28,7 @@ import type {
 } from '../api/types';
 import { useAuth } from '../auth/AuthContext';
 import RequirementDetailDrawer from './RequirementDetailDrawer';
+import AttachmentPicker from '../components/AttachmentPicker';
 import { PriorityTag, StatusTag, TypeTag, formatDateTime } from '../ui/meta';
 
 const { TextArea } = Input;
@@ -93,6 +94,7 @@ export default function RequirementsPage() {
   );
   const [createOpen, setCreateOpen] = useState(false);
   const [creating, setCreating] = useState(false);
+  const [createFiles, setCreateFiles] = useState<File[]>([]);
   const [createMembers, setCreateMembers] = useState<ProjectMemberResponse[]>([]);
   const [loadingMembers, setLoadingMembers] = useState(false);
   const [createForm] = Form.useForm();
@@ -184,6 +186,7 @@ export default function RequirementsPage() {
   useEffect(() => {
     if (!createOpen) return;
     createForm.resetFields();
+    setCreateFiles([]);
     createForm.setFieldsValue({
       projectId: filters.projectId ?? projects[0]?.id,
       requirementType: 'FEATURE',
@@ -196,6 +199,11 @@ export default function RequirementsPage() {
     try {
       const values = await createForm.validateFields();
       setCreating(true);
+      const attachmentIds: number[] = [];
+      for (const file of createFiles) {
+        const uploaded = await attachmentApi.upload(file, 'REQUIREMENT');
+        attachmentIds.push(uploaded.id);
+      }
       const created = await requirementApi.create({
         projectId: values.projectId,
         title: values.title,
@@ -205,6 +213,7 @@ export default function RequirementsPage() {
         businessOwnerId: values.businessOwnerId ?? null,
         dueDate: values.dueDate ? (values.dueDate as Dayjs).format('YYYY-MM-DD') : null,
         acceptanceCriteria: values.acceptanceCriteria,
+        attachmentIds,
       });
       message.success('需求草稿已创建');
       setCreateOpen(false);
@@ -455,6 +464,9 @@ export default function RequirementsPage() {
           </Space>
           <Form.Item name="acceptanceCriteria" label="验收标准">
             <TextArea rows={3} maxLength={4000} placeholder="满足哪些条件才算完成" />
+          </Form.Item>
+          <Form.Item label="附件（图片、文档）" style={{ marginBottom: 12 }}>
+            <AttachmentPicker files={createFiles} onChange={setCreateFiles} disabled={creating} />
           </Form.Item>
           <Typography.Text type="secondary" style={{ fontSize: 12 }}>
             创建后为草稿状态，可继续编辑并提交分诊。

@@ -96,12 +96,94 @@ async function request<T>(method: string, path: string, options: RequestOptions 
   return payload as unknown as T;
 }
 
+async function uploadRequest<T>(path: string, formData: FormData, params?: Record<string, QueryValue>): Promise<T> {
+  const headers: Record<string, string> = {};
+  if (currentEmployeeNo) {
+    headers['X-Dev-User'] = currentEmployeeNo;
+  }
+  let response: Response;
+  try {
+    response = await fetch(buildUrl(path, params), { method: 'POST', headers, body: formData });
+  } catch {
+    throw new ApiError('无法连接后端服务，请确认后端已启动（http://localhost:8080）', 'NETWORK_ERROR', 0);
+  }
+  const text = await response.text();
+  let payload: Partial<ApiResponse<T>> & { code?: string; message?: string; details?: Record<string, unknown> } | null = null;
+  if (text) {
+    try {
+      payload = JSON.parse(text);
+    } catch {
+      payload = null;
+    }
+  }
+  if (!response.ok) {
+    const message = payload?.message || `上传失败（HTTP ${response.status}）`;
+    throw new ApiError(message, payload?.code || `HTTP_${response.status}`, response.status, payload?.details);
+  }
+  if (payload && typeof payload === 'object' && 'data' in payload) {
+    return payload.data as T;
+  }
+  return payload as unknown as T;
+}
+
+export interface BlobResult {
+  blob: Blob;
+  filename: string;
+  contentType: string;
+}
+
+function filenameFromDisposition(value: string | null): string {
+  if (!value) return '附件';
+  const encoded = /filename\*=UTF-8''([^;]+)/i.exec(value);
+  if (encoded) {
+    try {
+      return decodeURIComponent(encoded[1].replace(/["']/g, ''));
+    } catch {
+      // fall through to plain filename
+    }
+  }
+  const plain = /filename="?([^";]+)"?/i.exec(value);
+  return plain ? plain[1] : '附件';
+}
+
+async function blobRequest(path: string): Promise<BlobResult> {
+  const headers: Record<string, string> = {};
+  if (currentEmployeeNo) {
+    headers['X-Dev-User'] = currentEmployeeNo;
+  }
+  let response: Response;
+  try {
+    response = await fetch(buildUrl(path), { method: 'GET', headers });
+  } catch {
+    throw new ApiError('无法连接后端服务，请确认后端已启动（http://localhost:8080）', 'NETWORK_ERROR', 0);
+  }
+  if (!response.ok) {
+    let payload: { code?: string; message?: string; details?: Record<string, unknown> } | null = null;
+    try {
+      payload = await response.json();
+    } catch {
+      payload = null;
+    }
+    throw new ApiError(payload?.message || `下载失败（HTTP ${response.status}）`, payload?.code || `HTTP_${response.status}`,
+      response.status, payload?.details);
+  }
+  const blob = await response.blob();
+  return {
+    blob,
+    filename: filenameFromDisposition(response.headers.get('Content-Disposition')),
+    contentType: response.headers.get('Content-Type') || blob.type,
+  };
+}
+
 export const http = {
   get: <T>(path: string, params?: Record<string, QueryValue>) => request<T>('GET', path, { params }),
   post: <T>(path: string, body?: unknown, params?: Record<string, QueryValue>) =>
     request<T>('POST', path, { body, params }),
   put: <T>(path: string, body?: unknown) => request<T>('PUT', path, { body }),
   delete: <T>(path: string) => request<T>('DELETE', path),
+  upload: <T>(path: string, formData: FormData, params?: Record<string, QueryValue>) =>
+    uploadRequest<T>(path, formData, params),
+  blob: (path: string) => blobRequest(path),
 };
 
 /** 把任意异常转成用户可读的提示文本（含字段校验详情）。 */

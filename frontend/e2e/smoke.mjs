@@ -167,12 +167,26 @@ async function main() {
     await pickSelect(modal, '优先级', '高');
     await pickSelect(modal, '业务负责人', '李娜');
     await fillInput(modal, '验收标准', '1. 键盘可完成全部登录操作；2. axe 扫描无严重问题。');
+    await modal.locator('input[type="file"]').setInputFiles({
+      name: '需求说明.png',
+      mimeType: 'image/png',
+      buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64'),
+    });
+    await expectText(modal, '需求说明.png');
 
     await modal.getByRole('button', { name: /创建草稿/ }).click();
     await drawer().waitFor({ state: 'visible' });
     await expectText(drawer(), title);
     await expectText(drawer(), '草稿');
-    ok('创建草稿成功并自动打开详情抽屉');
+    await expectText(drawer(), '需求附件');
+    await expectText(drawer(), '需求说明.png');
+    const reqDownloadPromise = page.waitForEvent('download');
+    await drawer().getByRole('button', { name: '下载 需求说明.png' }).click();
+    const reqDownload = await reqDownloadPromise;
+    if (reqDownload.suggestedFilename() !== '需求说明.png') {
+      throw new Error(`需求附件下载文件名不正确：${reqDownload.suggestedFilename()}`);
+    }
+    ok('创建草稿成功，需求附件已上传、回显并可下载');
     await shot('01-drawer-draft.png');
   });
 
@@ -249,6 +263,20 @@ async function main() {
     await acceptBtn.click();
     const modal = visibleModal('验收通过');
     await modal.waitFor({ state: 'visible' });
+    await modal.locator('input[type="file"]').setInputFiles([
+      {
+        name: '测试截图.png',
+        mimeType: 'image/png',
+        buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64'),
+      },
+      {
+        name: '测试报告.pdf',
+        mimeType: 'application/pdf',
+        buffer: Buffer.from('%PDF-1.4\nE2E acceptance report\n%%EOF\n', 'utf8'),
+      },
+    ]);
+    await expectText(modal, '测试截图.png');
+    await expectText(modal, '测试报告.pdf');
     await fillInput(modal, '验收意见', 'E2E：功能符合验收标准');
     await modal.getByRole('button', { name: /确\s*认/ }).click();
     await modal.waitFor({ state: 'hidden' });
@@ -256,7 +284,16 @@ async function main() {
     await expectText(drawer(), '已完成');
     await expectText(drawer(), '第 1 轮');
     await expectText(drawer(), 'E2E：功能符合验收标准');
-    ok('验收通过成功，状态变为「已完成」，生成第 1 轮验收记录');
+    await expectText(drawer(), '测试通过附件');
+    await expectText(drawer(), '测试截图.png');
+    await expectText(drawer(), '测试报告.pdf');
+    const accDownloadPromise = page.waitForEvent('download');
+    await drawer().getByRole('button', { name: '下载 测试报告.pdf' }).click();
+    const accDownload = await accDownloadPromise;
+    if (accDownload.suggestedFilename() !== '测试报告.pdf') {
+      throw new Error(`验收附件下载文件名不正确：${accDownload.suggestedFilename()}`);
+    }
+    ok('验收通过成功，生成第 1 轮验收记录，测试通过图片/文档附件已上传、回显并可下载');
     await shot('03-evaluation-pass.png');
   });
 

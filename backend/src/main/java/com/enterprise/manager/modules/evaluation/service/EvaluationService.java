@@ -3,6 +3,8 @@ package com.enterprise.manager.modules.evaluation.service;
 import com.enterprise.manager.common.exception.BadRequestException;
 import com.enterprise.manager.common.exception.ConflictException;
 import com.enterprise.manager.common.exception.ForbiddenException;
+import com.enterprise.manager.modules.attachment.api.AttachmentApi;
+import com.enterprise.manager.modules.attachment.api.AttachmentResponse;
 import com.enterprise.manager.modules.audit.api.AuditEntry;
 import com.enterprise.manager.modules.audit.api.AuditRecorder;
 import com.enterprise.manager.modules.evaluation.dto.AcceptanceDecisionRequest;
@@ -41,6 +43,7 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -67,6 +70,7 @@ public class EvaluationService {
     private final AcceptanceItemRepository acceptanceItemRepository;
     private final AcceptanceRecordRepository acceptanceRecordRepository;
     private final FeedbackRecordRepository feedbackRepository;
+    private final AttachmentApi attachmentApi;
 
     public EvaluationService(RequirementQueryApi requirementQueryApi,
                              RequirementCommandApi requirementCommandApi,
@@ -76,7 +80,8 @@ public class EvaluationService {
                              RequirementEvaluationRepository evaluationRepository,
                              AcceptanceItemRepository acceptanceItemRepository,
                              AcceptanceRecordRepository acceptanceRecordRepository,
-                             FeedbackRecordRepository feedbackRepository) {
+                             FeedbackRecordRepository feedbackRepository,
+                             AttachmentApi attachmentApi) {
         this.requirementQueryApi = requirementQueryApi;
         this.requirementCommandApi = requirementCommandApi;
         this.projectAccessApi = projectAccessApi;
@@ -86,6 +91,7 @@ public class EvaluationService {
         this.acceptanceItemRepository = acceptanceItemRepository;
         this.acceptanceRecordRepository = acceptanceRecordRepository;
         this.feedbackRepository = feedbackRepository;
+        this.attachmentApi = attachmentApi;
     }
 
     @Transactional(readOnly = true)
@@ -198,15 +204,19 @@ public class EvaluationService {
         int done = doneWeight(items);
         BigDecimal completion = percent(done, total);
         int round = acceptanceRecordRepository.maxReviewRound(requirementId) + 1;
-        acceptanceRecordRepository.save(new AcceptanceRecord(requirementId, actor.employeeId(), round,
-                request.conclusion(), request.qualityScore(), completion, comment));
+        AcceptanceRecord record = acceptanceRecordRepository.save(new AcceptanceRecord(requirementId, actor.employeeId(),
+                round, request.conclusion(), request.qualityScore(), completion, comment));
+        int attachmentCount = request.attachmentIds() == null ? 0 : new LinkedHashSet<>(request.attachmentIds()).size();
+        attachmentApi.bindToAcceptance(request.attachmentIds(), requirementId, record.getId(), ref.projectId(),
+                actor.employeeId());
         auditRecorder.record(AuditEntry.builder()
                 .actor(actor)
                 .action("ACCEPTANCE_RECORDED")
                 .resource("REQUIREMENT", requirementId)
                 .projectId(ref.projectId())
                 .summary("验收" + (passed ? "通过" : "退回返工") + "（第 " + round + " 轮）：验收质量评分 "
-                        + request.qualityScore() + "/5，加权清单完成度 " + completion.toPlainString() + "%")
+                        + request.qualityScore() + "/5，加权清单完成度 " + completion.toPlainString() + "%"
+                        + (attachmentCount > 0 ? "，附件 " + attachmentCount + " 个" : ""))
                 .before("status=IN_REVIEW, completionPercent=" + completion.toPlainString())
                 .after("conclusion=" + request.conclusion() + ", qualityScore=" + request.qualityScore()
                         + ", reviewRound=" + round)
@@ -254,6 +264,8 @@ public class EvaluationService {
         RequirementEvaluation evaluation = evaluationRepository.findByRequirementId(id).orElse(null);
         List<AcceptanceItem> items = acceptanceItemRepository.findByRequirementIdOrderBySortOrderAscIdAsc(id);
         List<AcceptanceRecord> records = acceptanceRecordRepository.findByRequirementIdOrderByReviewRoundDescIdDesc(id);
+        Map<Long, List<AttachmentResponse>> recordAttachments = attachmentApi.listForAcceptanceRecords(
+                records.stream().map(AcceptanceRecord::getId).toList());
         FeedbackRecord feedback = feedbackRepository.findByRequirementId(id).orElse(null);
 
         Set<Long> personIds = new HashSet<>();
@@ -282,7 +294,8 @@ public class EvaluationService {
         List<AcceptanceRecordResponse> acceptanceRecords = records.stream()
                 .map(r -> new AcceptanceRecordResponse(r.getId(), r.getRequirementId(), r.getReviewerId(),
                         nameOf(people, r.getReviewerId()), r.getReviewRound(), r.getConclusion(), r.getQualityScore(),
-                        r.getCompletionPercent().setScale(2, RoundingMode.HALF_UP), r.getCommentText(), r.getCreatedAt()))
+                        r.getCompletionPercent().setScale(2, RoundingMode.HALF_UP), r.getCommentText(), r.getCreatedAt(),
+                        recordAttachments.getOrDefault(r.getId(), List.of())))
                 .toList();
         FeedbackResponse feedbackResponse = feedback == null ? null : new FeedbackResponse(
                 feedback.getId(), feedback.getRequirementId(), feedback.getRequesterId(),

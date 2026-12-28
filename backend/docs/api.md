@@ -32,6 +32,7 @@
 - `ProjectRole`：`PROJECT_ADMIN`、`PROJECT_MANAGER`、`ACCEPTOR`、`EXECUTOR`
 - `PlatformRole`：`PLATFORM_ADMIN`、`ORG_ADMIN`
 - `AcceptanceConclusion`：`PASS`、`REWORK`
+- `AttachmentScope`：`REQUIREMENT`（新建需求附件）、`ACCEPTANCE`（验收/测试通过附件）
 - `ExternalProvider`：`WECOM`、`DINGTALK`、`FEISHU`、`KEYCLOAK_UPSTREAM`、`HR`、`LDAP`、`DISCOURSE`
 - `OutboxStatus`：`PENDING`、`SENT`、`FAILED`
 
@@ -80,8 +81,8 @@
 | 方法 | 路径 | 请求 / 说明 |
 | --- | --- | --- |
 | GET | `/api/requirements` | 查询参数：`projectId`、`statuses`（多值）、`priority`、`assigneeId`、`requesterId`、`keyword`、`overdue`、`unassigned`、`page`、`size`、`sort=字段,方向`（字段：`id/createdAt/updatedAt/dueDate/priority/status/title`，默认 `createdAt,desc`） |
-| POST | `/api/requirements` | 创建草稿：`{ projectId, title, description?, requirementType, priority, businessOwnerId?, dueDate?(YYYY-MM-DD), acceptanceCriteria? }`，须为项目成员 |
-| GET | `/api/requirements/{id}` | 详情，含 `viewerActions`（当前用户可执行动作列表） |
+| POST | `/api/requirements` | 创建草稿：`{ projectId, title, description?, requirementType, priority, businessOwnerId?, dueDate?(YYYY-MM-DD), acceptanceCriteria?, attachmentIds?: number[] }`，须为项目成员；先调用附件上传接口取得 `attachmentIds` |
+| GET | `/api/requirements/{id}` | 详情，含 `viewerActions`（当前用户可执行动作列表）与 `attachments`（需求新建附件） |
 | PUT | `/api/requirements/{id}` | 编辑：`{ title, description?, requirementType, priority, businessOwnerId?, dueDate?, acceptanceCriteria? }` |
 | POST | `/api/requirements/{id}/submit` | 草稿 → `SUBMITTED`（无 body） |
 | POST | `/api/requirements/{id}/withdraw` | `SUBMITTED` → `DRAFT` |
@@ -110,8 +111,19 @@
 | GET | `/api/requirements/{requirementId}/evaluation` | 返回 `EvaluationBundleResponse`：`evaluation、checklist、totalWeight、doneWeight、completionPercent、acceptanceRecords、feedback、canEditEvaluation、canEditChecklist、canAccept、canSubmitFeedback` |
 | PUT | `/api/requirements/{requirementId}/evaluation` | `{ businessValue: 1–5, urgency: 1–5, effortDays: ≥0.25 }` |
 | PUT | `/api/requirements/{requirementId}/checklist` | `{ items: [{ title, weight: 1–100, done, sortOrder? }] }`，整体替换并重算权重完成度 |
-| POST | `/api/requirements/{requirementId}/acceptance` | `{ conclusion: PASS\|REWORK, qualityScore: 1–5, comment? }`；`REWORK` 时 `comment` 必填，需求退回 `REWORK` 且验收轮次 +1 |
+| POST | `/api/requirements/{requirementId}/acceptance` | `{ conclusion: PASS\|REWORK, qualityScore: 1–5, comment?, attachmentIds?: number[] }`；`REWORK` 时 `comment` 必填，需求退回 `REWORK` 且验收轮次 +1；`PASS`（测试通过）支持关联验收附件，附件随验收记录返回 `acceptanceRecords[].attachments` |
 | POST | `/api/requirements/{requirementId}/feedback` | `{ satisfactionScore: 1–5, timelinessScore: 1–5, comment? }`，仅提出人在需求完成后可提交 |
+
+## 附件（attachment）
+
+| 方法 | 路径 | 权限 | 请求 / 说明 |
+| --- | --- | --- | --- |
+| POST | `/api/attachments?scope=REQUIREMENT\|ACCEPTANCE` | 登录 | `multipart/form-data`，字段 `file`；支持图片（PNG/JPG/JPEG/GIF/WEBP/BMP）和文档（PDF/DOC/DOCX/XLS/XLSX/PPT/PPTX/TXT/MD/CSV/RTF），单个不超过 20MB。返回附件元数据 `{ id, originalName, contentType, sizeBytes, kind, scope, requirementId, acceptanceRecordId, uploadedBy, createdAt }` |
+| GET | `/api/attachments/{id}/content` | 上传人（暂存附件）；绑定后为项目可读成员 | 下载/预览附件原始内容，响应 `Content-Disposition: inline` 并带 UTF-8 文件名 |
+
+- 新建需求：先以 `scope=REQUIREMENT` 上传附件，再在 `POST /api/requirements` 传 `attachmentIds`（最多 10 个，只能绑定本人上传且未绑定的附件）。
+- 测试通过/验收：以 `scope=ACCEPTANCE` 上传后，在 `POST /api/requirements/{id}/acceptance` 传 `attachmentIds`，附件绑定到本轮验收记录。
+- **TODO（分布式文件存储）**：当前通过 `FileStorage` 端口由 `LocalFileStorage` 写入本机 `app.storage.local-root`（开发默认 `./data/uploads`）作为临时演示实现；后续接入 S3 / MinIO / OSS 等分布式对象存储，新增 `FileStorage` 实现并切换配置，业务层与接口无需变动。
 
 ## 员工工作流拓扑（topology）
 

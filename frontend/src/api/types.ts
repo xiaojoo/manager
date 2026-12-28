@@ -177,6 +177,22 @@ export interface RequirementSummaryResponse {
   completedAt: string | null;
 }
 
+export type AttachmentScope = 'REQUIREMENT' | 'ACCEPTANCE';
+export type AttachmentKind = 'IMAGE' | 'DOCUMENT';
+
+export interface AttachmentResponse {
+  id: number;
+  originalName: string;
+  contentType: string;
+  sizeBytes: number;
+  kind: AttachmentKind;
+  scope: AttachmentScope;
+  requirementId: number | null;
+  acceptanceRecordId: number | null;
+  uploadedBy: number | null;
+  createdAt: string;
+}
+
 export interface RequirementDetailResponse extends RequirementSummaryResponse {
   description: string | null;
   acceptanceCriteria: string | null;
@@ -185,6 +201,7 @@ export interface RequirementDetailResponse extends RequirementSummaryResponse {
   createdBy: number | null;
   createdByName: string | null;
   viewerActions: RequirementAction[];
+  attachments: AttachmentResponse[];
 }
 
 export interface RequirementCommentResponse {
@@ -238,6 +255,7 @@ export interface AcceptanceRecordResponse {
   completionPercent: number;
   commentText: string | null;
   createdAt: string;
+  attachments: AttachmentResponse[];
 }
 
 export interface FeedbackResponse {
