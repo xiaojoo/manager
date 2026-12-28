@@ -1336,7 +1336,6 @@ export default function EmployeeWorkflowTopologyPage() {
                           data-card={card.id}
                           data-zone={card.zone}
                           aria-label={`${card.title}，${card.sub}`}
-                          data-tip={card.tip ?? `${card.title} · ${card.sub}`}
                           className={classes}
                           style={card.style}
                           onClick={() => onCardClick(card)}
@@ -1369,7 +1368,6 @@ export default function EmployeeWorkflowTopologyPage() {
                             <button
                               type="button"
                               className="mini"
-                              data-tip="下钻到下一级拓扑"
                               onClick={(event) => {
                                 event.stopPropagation();
                                 doDrill(card.drill!);
@@ -1405,7 +1403,6 @@ export default function EmployeeWorkflowTopologyPage() {
                         data-card="shield"
                         style={{ left: model.shield.left, top: model.shield.top }}
                         aria-label={model.shield.label}
-                        data-tip={model.shield.label}
                         onClick={() => {
                           setActiveCard('shield');
                           setDetail(model.shield!.target);
@@ -1437,7 +1434,7 @@ export default function EmployeeWorkflowTopologyPage() {
               )}
 
               <div className="minimap" onClick={(event) => event.stopPropagation()}>
-                <div className="mm" data-tip="点击定位视口" onClick={onMinimapClick}>
+                <div className="mm" aria-label="点击定位视口" onClick={onMinimapClick}>
                   <div className="mm-stage">
                     {(model?.regions ?? []).map((region) => (
                       <i
@@ -1669,7 +1666,6 @@ export default function EmployeeWorkflowTopologyPage() {
                               key={item.id}
                               data-task={item.id}
                               className={item.id === taskId ? 'on' : ''}
-                              data-tip={`查看 #${item.id} ${item.title} 的拓扑`}
                               onClick={() => selectTask(item.id)}
                             >
                               <td>
