@@ -360,14 +360,28 @@ body {
 .req-filter-group .req-filter-search {
   flex: 1.2 1 160px;
   min-width: 160px;
+  max-width: 200px;
 }
 
 .req-filter-group .req-filter-priority {
   flex: 0.65 1 86px;
   min-width: 84px;
+  max-width: 140px;
 }
 
-.req-filter-group > span {
+.req-filter-switches {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  flex: none;
+  white-space: nowrap;
+  font-size: 12.5px;
+}
+
+.req-filter-switches > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   flex: none;
   white-space: nowrap;
 }

@@ -178,6 +178,32 @@ async function main() {
     if (Math.abs(filterWidths.project - filterWidths.status) > 1 || Math.abs(filterWidths.project - filterWidths.search) > 1) {
       throw new Error(`全部项目、状态、搜索标题三个筛选框应等宽：${JSON.stringify(filterWidths)}`);
     }
+    if (filterWidths.project > 200) {
+      throw new Error(`筛选框不应超过最大宽度 200px：${JSON.stringify(filterWidths)}`);
+    }
+    const switchGroupChildren = await page.locator('.req-filter-switches > span').count();
+    if (switchGroupChildren !== 2) {
+      throw new Error('仅逾期与仅待领取两个开关应放在同一个整体容器内一起换行');
+    }
+    await page.setViewportSize({ width: 1920, height: 900 });
+    await page.waitForTimeout(200);
+    const wideFilterWidths = await page.evaluate(() => {
+      const width = (selector) => Math.round(document.querySelector(selector)?.getBoundingClientRect().width ?? 0);
+      return {
+        project: width('.req-filter-project'),
+        status: width('.req-filter-status'),
+        search: width('.req-filter-search'),
+        toolbarHeight: Math.round(document.querySelector('.req-toolbar')?.getBoundingClientRect().height ?? 0),
+      };
+    });
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.waitForTimeout(200);
+    if (Math.abs(wideFilterWidths.project - wideFilterWidths.status) > 1
+      || Math.abs(wideFilterWidths.project - wideFilterWidths.search) > 1
+      || wideFilterWidths.project > 200
+      || wideFilterWidths.toolbarHeight > 40) {
+      throw new Error(`大屏下筛选框应保持等宽且不超过最大宽度：${JSON.stringify(wideFilterWidths)}`);
+    }
     if (filterWidths.sort < 160) {
       throw new Error(`排序筛选应加宽以完整展示截止日期选项：${JSON.stringify(filterWidths)}`);
     }

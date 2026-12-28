@@ -292,14 +292,16 @@ export default function RequirementsPage() {
                 }
               }}
             />
-            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12.5 }}>
-              <Switch size="small" checked={!!filters.overdue} onChange={(checked) => updateFilter({ overdue: checked || undefined })} />
-              仅逾期
-            </span>
-            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12.5 }}>
-              <Switch size="small" checked={!!filters.unassigned} onChange={(checked) => updateFilter({ unassigned: checked || undefined })} />
-              仅待领取
-            </span>
+            <div className="req-filter-switches">
+              <span>
+                <Switch size="small" checked={!!filters.overdue} onChange={(checked) => updateFilter({ overdue: checked || undefined })} />
+                仅逾期
+              </span>
+              <span>
+                <Switch size="small" checked={!!filters.unassigned} onChange={(checked) => updateFilter({ unassigned: checked || undefined })} />
+                仅待领取
+              </span>
+            </div>
           </div>
           <div className="req-actions">
             <Select
