@@ -142,7 +142,7 @@ export default function EmployeeWorkflowTopologyPage() {
   const [canvasSize, setCanvasSize] = useState({ w: 1280, h: 500 });
   const [band, setBand] = useState<{ left: number; width: number; days: number } | null>(null);
   const [barTip, setBarTip] = useState<{ index: number; key: PriorityKey } | null>(null);
-  const [tipPos, setTipPos] = useState<{ left: number; top: number; arrowLeft: number | null; mode: 'above' | 'side' } | null>(null);
+  const [tipPos, setTipPos] = useState<{ lineX: number; left: number; top: number; side: 'right' | 'left' } | null>(null);
 
   /* ------------------------------- 浮层与提示 ------------------------------- */
   const [empOpen, setEmpOpen] = useState(false);
@@ -809,8 +809,8 @@ export default function EmployeeWorkflowTopologyPage() {
   const tipTotal = tipBucket ? tipBucket.urgent + tipBucket.high + tipBucket.normal : 0;
   const tipPct = tipTotal > 0 ? Math.round((tipCount / tipTotal) * 100) : 0;
 
-  // 气泡按悬停的柱/色块真实位置定位：优先浮在整柱正上方；放不下时放到图表顶部的空位（左/右侧），
-  // 再不行就贴着色块侧边居中；每个候选位置都会避开所有已有色块，保证气泡不遮住任何柱子
+  // 悬停柱内色块时，在对应柱中心画一条纵向虚线，气泡贴在虚线右侧；
+  // 右侧空间不足时翻到虚线左侧，保证气泡始终完整落在图表卡片内
   useLayoutEffect(() => {
     if (!barTip) {
       setTipPos(null);
@@ -828,58 +828,22 @@ export default function EmployeeWorkflowTopologyPage() {
       const br = (bar ?? sel).getBoundingClientRect();
       const tw = tip.offsetWidth;
       const th = tip.offsetHeight;
-      const gap = 6;
+      const gap = 9;
       const pad = 2;
+      const lineX = clamp(br.left + br.width / 2 - pr.left, 0, pr.width);
       const barLeft = br.left - pr.left;
       const barRight = br.right - pr.left;
-      const barTop = br.top - pr.top;
-      const barCenterX = (barLeft + barRight) / 2;
-      const segCenterX = sr.left + sr.width / 2 - pr.left;
       const segCenterY = sr.top + sr.height / 2 - pr.top;
-      const segs = Array.from(plot.querySelectorAll<HTMLElement>('.sg')).map((el) => {
-        const r = el.getBoundingClientRect();
-        return {
-          left: r.left - pr.left,
-          top: r.top - pr.top,
-          right: r.right - pr.left,
-          bottom: r.bottom - pr.top,
-        };
-      });
-      const hits = (left: number, top: number) => segs.some((s) => (
-        left < s.right + 1 && left + tw > s.left - 1 && top < s.bottom + 1 && top + th > s.top - 1
-      ));
-      type Pos = { mode: 'above' | 'side'; left: number; top: number; arrowLeft: number | null };
-      const half = tw / 2;
-      const centerX = clamp(barCenterX, half + pad, Math.max(half + pad, pr.width - half - pad));
-      const tryAbove = (): Pos | null => {
-        if (barTop < th + gap + pad) return null;
-        const top = barTop - gap - th;
-        if (hits(centerX - half, top)) return null;
-        return { mode: 'above', left: centerX, top, arrowLeft: clamp(segCenterX - (centerX - half), 14, tw - 14) };
-      };
-      const trySide = (side: 'left' | 'right', top: number): Pos | null => {
-        const maxLeft = Math.max(pad, pr.width - tw - pad);
-        const left = side === 'left'
-          ? clamp(barLeft - gap - tw, pad, maxLeft)
-          : clamp(barRight + gap, pad, maxLeft);
-        if (hits(left, top)) return null;
-        return { mode: 'side', left, top, arrowLeft: null };
-      };
-      const topY = pad;
-      const sideY = clamp(segCenterY - th / 2, pad, Math.max(pad, pr.height - th - pad));
-      const candidates: Array<() => Pos | null> = [
-        tryAbove,
-        () => trySide('left', topY),
-        () => trySide('right', topY),
-        () => trySide('left', sideY),
-        () => trySide('right', sideY),
-      ];
-      let pos: Pos | null = null;
-      for (const make of candidates) {
-        pos = make();
-        if (pos) break;
+      const top = clamp(segCenterY - th / 2, pad, Math.max(pad, pr.height - th - pad));
+      const maxLeft = Math.max(pad, pr.width - tw - pad);
+      let side: 'right' | 'left' = 'right';
+      let left = Math.max(lineX + gap, barRight + gap);
+      if (left + tw > pr.width - pad) {
+        side = 'left';
+        left = Math.min(lineX - gap - tw, barLeft - gap - tw);
       }
-      setTipPos(pos ?? { mode: 'above', left: centerX, top: Math.max(pad, barTop - gap - th), arrowLeft: null });
+      left = clamp(left, pad, maxLeft);
+      setTipPos({ lineX, left, top, side });
     };
     place();
     const observer = new ResizeObserver(place);
@@ -1592,33 +1556,38 @@ export default function EmployeeWorkflowTopologyPage() {
                             })}
                           </div>
                           {barTip && tipBucket && tipCount > 0 && (
-                            <div
-                              className={`ctip${tipPos?.mode === 'side' ? ' side' : ''}`}
-                              id="throughput-tip"
-                              role="tooltip"
-                              ref={tipRef}
-                              key={`${barTip.index}-${barTip.key}`}
-                              title={`当日合计 ${tipTotal} 个`}
-                              style={{
-                                left: tipPos ? `${tipPos.left}px` : 0,
-                                top: tipPos ? `${tipPos.top}px` : 0,
-                                transform: tipPos?.mode === 'above' ? 'translateX(-50%)' : undefined,
-                                visibility: tipPos ? 'visible' : 'hidden',
-                                ...(tipPos?.arrowLeft != null
-                                  ? { ['--arrow-left' as string]: `${tipPos.arrowLeft}px` }
-                                  : {}),
-                              }}
-                            >
-                              <div className="w">
-                                <i style={{ background: PRIORITY_META[barTip.key].color }} />
-                                <span>{tipBucket.date} · {PRIORITY_META[barTip.key].label}</span>
+                            <>
+                              <i
+                                className="cguide"
+                                aria-hidden="true"
+                                style={{
+                                  left: tipPos ? `${tipPos.lineX}px` : 0,
+                                  visibility: tipPos ? 'visible' : 'hidden',
+                                }}
+                              />
+                              <div
+                                className={`ctip${tipPos?.side === 'left' ? ' left' : ''}`}
+                                id="throughput-tip"
+                                role="tooltip"
+                                ref={tipRef}
+                                title={`当日合计 ${tipTotal} 个`}
+                                style={{
+                                  left: tipPos ? `${tipPos.left}px` : 0,
+                                  top: tipPos ? `${tipPos.top}px` : 0,
+                                  visibility: tipPos ? 'visible' : 'hidden',
+                                }}
+                              >
+                                <div className="w">
+                                  <i style={{ background: PRIORITY_META[barTip.key].color }} />
+                                  <span>{tipBucket.date} · {PRIORITY_META[barTip.key].label}</span>
+                                </div>
+                                <div className="big">
+                                  <b>{tipCount}</b>
+                                  <span className="unit">个需求</span>
+                                  <span className="share">占当日 {tipPct}%</span>
+                                </div>
                               </div>
-                              <div className="big">
-                                <b>{tipCount}</b>
-                                <span className="unit">个需求</span>
-                                <span className="share">占当日 {tipPct}%</span>
-                              </div>
-                            </div>
+                            </>
                           )}
                         </div>
                       </div>

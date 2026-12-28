@@ -446,57 +446,68 @@ async function main() {
     ok('重置清除时间筛选，画布与任务表恢复全量');
   });
 
-  await step('管理员：需求吞吐鼠标悬停色块即显示对应优先级气泡，移开即隐藏', async () => {
+  await step('管理员：需求吞吐悬停色块显示纵向虚线与气泡，移开即隐藏', async () => {
     const chart = page.locator('.chartcard');
     const tip = page.locator('.ctip');
+    const guide = page.locator('.cguide');
+    const plot = page.locator('.plot');
     const overlaps = (a, b) => !(a.y + a.height <= b.y + 0.5 || a.y >= b.y + b.height - 0.5
       || a.x + a.width <= b.x + 0.5 || a.x >= b.x + b.width - 0.5);
-    if (await tip.count() !== 0) throw new Error('初始不应显示需求吞吐气泡');
-
-    const bar1227 = chart.locator('.bars .cb[data-date="12/27"]');
-    await bar1227.locator('.sg.m').hover();
-    await expectText(tip, '12/27 · 高优');
-    await expectText(tip.locator('.big b'), '1');
-    await expectText(tip, '占当日 50%');
-    let tb = await tip.boundingBox();
-    let sb = await bar1227.locator('.sg.m').boundingBox();
-    if (!tb || !sb || overlaps(tb, sb)) throw new Error('气泡不应遮挡悬停的高优色块');
-    const chartBox = await chart.boundingBox();
-    if (!chartBox || tb.x < chartBox.x || tb.x + tb.width > chartBox.x + chartBox.width
-      || tb.y < chartBox.y || tb.y + tb.height > chartBox.y + chartBox.height) {
-      throw new Error('气泡应完整落在需求吞吐卡片内');
-    }
-
-    await bar1227.locator('.sg.l').hover();
-    await expectText(tip, '12/27 · 常规');
-    await expectText(tip.locator('.big b'), '1');
-    await expectText(tip, '占当日 50%');
+    if (await tip.count() !== 0 || await guide.count() !== 0) throw new Error('初始不应显示需求吞吐气泡与虚线');
 
     const bar1224 = chart.locator('.bars .cb[data-date="12/24"]');
     await bar1224.locator('.sg.m').hover();
     await expectText(tip, '12/24 · 高优');
     await expectText(tip.locator('.big b'), '1');
     await expectText(tip, '占当日 33%');
-    tb = await tip.boundingBox();
-    const segBoxes = await chart.locator('.bars .sg').evaluateAll((els) => els.map((el) => {
-      const r = el.getBoundingClientRect();
-      return { x: r.x, y: r.y, width: r.width, height: r.height };
-    }));
-    if (!tb || segBoxes.some((s) => overlaps(tb, s))) throw new Error('高柱气泡不应遮挡任何柱形色块');
+    let tb = await tip.boundingBox();
+    let gb = await guide.boundingBox();
+    const bar1224Box = await bar1224.boundingBox();
+    const plotBox = await plot.boundingBox();
+    let sb = await bar1224.locator('.sg.m').boundingBox();
+    if (!tb || !gb || !bar1224Box || !plotBox || !sb) throw new Error('虚线与气泡应可见');
+    if (Math.abs((gb.x + gb.width / 2) - (bar1224Box.x + bar1224Box.width / 2)) > 2) throw new Error('纵向虚线应位于悬停柱的中心');
+    if (Math.abs(gb.y - plotBox.y) > 2 || Math.abs(gb.height - plotBox.height) > 2) throw new Error('纵向虚线应贯穿绘图区高度');
+    if (tb.x < gb.x + gb.width + 4) throw new Error('气泡应显示在纵向虚线右侧');
+    if (overlaps(tb, sb)) throw new Error('气泡不应遮挡悬停的高优色块');
+    const chartBox = await chart.boundingBox();
+    if (!chartBox || tb.x < chartBox.x || tb.x + tb.width > chartBox.x + chartBox.width
+      || tb.y < chartBox.y || tb.y + tb.height > chartBox.y + chartBox.height) {
+      throw new Error('气泡应完整落在需求吞吐卡片内');
+    }
     await shot('10c-workflow-throughput-tip.png');
 
-    await page.locator('.chartcard .panel-head .ttl').hover();
-    await page.waitForFunction(() => !document.querySelector('.ctip'), null, { timeout: 5000 });
-    ok('鼠标悬停高优/常规色块即显示该颜色数量与当日占比，气泡不遮挡柱形，鼠标移开即隐藏');
+    const bar1227 = chart.locator('.bars .cb[data-date="12/27"]');
+    await bar1227.locator('.sg.l').hover();
+    await expectText(tip, '12/27 · 常规');
+    await expectText(tip.locator('.big b'), '1');
+    await expectText(tip, '占当日 50%');
+    tb = await tip.boundingBox();
+    gb = await guide.boundingBox();
+    if (!tb || !gb) throw new Error('右侧柱的气泡与虚线应可见');
+    if (tb.x + tb.width > gb.x - 4) throw new Error('右侧空间不足时气泡应翻到纵向虚线左侧');
+    if (tb.x < chartBox.x || tb.x + tb.width > chartBox.x + chartBox.width) {
+      throw new Error('翻到左侧的气泡仍应完整落在卡片内');
+    }
+
+    await bar1227.locator('.sg.m').hover();
+    await expectText(tip, '12/27 · 高优');
+    await expectText(tip.locator('.big b'), '1');
+    await expectText(tip, '占当日 50%');
 
     const bar1220 = chart.locator('.bars .cb[data-date="12/20"]');
     await bar1220.locator('.sg.h').hover();
     await expectText(tip, '12/20 · 紧急');
     await expectText(tip.locator('.big b'), '1');
     await expectText(tip, '占当日 100%');
+    tb = await tip.boundingBox();
+    gb = await guide.boundingBox();
+    if (!tb || !gb || tb.x < gb.x + gb.width + 4) throw new Error('悬停紧急色块时气泡应显示在虚线右侧');
+    ok('悬停色块在对应柱中心显示贯穿绘图区的纵向虚线，气泡位于虚线右侧（右侧放不下自动翻到左侧），不遮挡悬停色块');
+
     await page.locator('.chartcard .panel-head .ttl').hover();
-    await page.waitForFunction(() => !document.querySelector('.ctip'), null, { timeout: 5000 });
-    ok('悬停紧急色块显示紧急数量与占比，移开后气泡收起');
+    await page.waitForFunction(() => !document.querySelector('.ctip') && !document.querySelector('.cguide'), null, { timeout: 5000 });
+    ok('鼠标移开后气泡与纵向虚线同时隐藏');
   });
 
   await step('赵敏：登记代码变更，下钻提交、文件与代码差异', async () => {

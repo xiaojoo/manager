@@ -199,9 +199,10 @@
   .xaxis span{flex:1;text-align:center;font-size:8.5px;color:#a6b8c8;white-space:nowrap}
   @keyframes ctipin{from{opacity:0}to{opacity:1}}
   @keyframes floaty{0%,100%{transform:translateY(0)}50%{transform:translateY(-3px)}}
+  .cguide{position:absolute;top:0;bottom:0;width:0;border-left:1px dashed rgba(47,111,237,.5);pointer-events:none;z-index:3}
   .ctip{position:absolute;left:0;top:0;width:max-content;background:#fff;border-radius:10px;box-shadow:0 12px 26px rgba(45,80,115,.2);border:1px solid #eef4fa;padding:6px 10px 7px;z-index:4;min-width:96px;pointer-events:none;animation:ctipin .14s ease-out}
-  .ctip::after{content:"";position:absolute;left:var(--arrow-left,50%);bottom:-5px;width:9px;height:9px;background:#fff;border-right:1px solid #eef4fa;border-bottom:1px solid #eef4fa;transform:translateX(-50%) rotate(45deg)}
-  .ctip.side::after{display:none}
+  .ctip::after{content:"";position:absolute;left:-5px;top:50%;width:9px;height:9px;background:#fff;border-left:1px solid #eef4fa;border-bottom:1px solid #eef4fa;transform:translateY(-50%) rotate(45deg)}
+  .ctip.left::after{left:auto;right:-5px;border-left:0;border-bottom:0;border-right:1px solid #eef4fa;border-top:1px solid #eef4fa}
   .ctip .w{display:flex;align-items:center;gap:5px;font-size:9px;color:var(--ink2);font-weight:650;white-space:nowrap}
   .ctip .w i{width:7px;height:7px;border-radius:2px;flex:none;display:inline-block}
   .ctip .big{display:flex;align-items:baseline;gap:4px;margin-top:1px;line-height:1.1}
