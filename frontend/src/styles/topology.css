@@ -285,7 +285,9 @@
   /* ---- v5 additions ---- */
   .stage{margin-left:-650px;margin-top:-280px;user-select:none}
   .sdot{width:6px;height:6px;border-radius:50%;background:var(--green);box-shadow:0 0 0 3px rgba(34,192,122,.14);flex:none}
-  .avatar{width:34px;height:34px;border-radius:50%;background:linear-gradient(150deg,#3f7dff,#1d55c4);color:#fff;display:grid;place-items:center;font-size:11px;font-weight:650;box-shadow:0 6px 14px rgba(47,111,237,.28);border:1px solid rgba(255,255,255,.8);flex:none;cursor:pointer}
+  .avatar{width:34px;height:34px;border-radius:7px;background:linear-gradient(150deg,#3f7dff,#1d55c4);color:#fff;display:grid;place-items:center;font-size:11px;font-weight:650;box-shadow:0 6px 14px rgba(47,111,237,.28);border:1px solid rgba(255,255,255,.8);flex:none;cursor:pointer;transition:box-shadow .15s ease}
+  .avatar:hover{box-shadow:0 8px 18px rgba(47,111,237,.36)}
+  .avatar.on{box-shadow:0 0 0 2px rgba(47,111,237,.22),0 8px 18px rgba(47,111,237,.3)}
   .tick{cursor:pointer;border:0;background:none;padding:0;user-select:none;-webkit-user-select:none}
   .tick.sel .t{color:var(--blue);font-weight:650}
   .tick.sel .dot{box-shadow:0 0 0 4px rgba(47,111,237,.16)}
@@ -347,6 +349,27 @@
   .notif-empty svg{font-size:18px;opacity:.55}
   .notif-skel{display:flex;flex-direction:column;gap:8px;padding:10px 4px 6px}
   .notif-skel i{display:block;height:9px;border-radius:4px;background:rgba(143,165,189,.18);animation:empSkel 1.1s ease-in-out infinite}
+  .profilewrap{position:relative;flex:none}
+  .profile-pop{position:absolute;top:42px;right:0;width:310px;z-index:80;background:#fff;border:.5px solid #eef3f9;border-radius:10px;box-shadow:var(--shadow-lg);padding:12px;opacity:0;visibility:hidden;pointer-events:none;transition:opacity .16s ease,visibility 0s linear .16s}
+  .profile-pop.open{opacity:1;visibility:visible;pointer-events:auto;transition:opacity .16s ease,visibility 0s}
+  .pf-head{display:flex;align-items:center;gap:10px}
+  .pf-av{width:40px;height:40px;border-radius:7px;background:linear-gradient(150deg,#3f7dff,#1d55c4);color:#fff;display:grid;place-items:center;font-size:14px;font-weight:650;flex:none;box-shadow:0 6px 14px rgba(47,111,237,.22)}
+  .pf-id{min-width:0;flex:1}
+  .pf-name-row{display:flex;align-items:center;gap:6px;font-size:12.5px;color:var(--ink);line-height:1.3}
+  .pf-name-row b{font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .pf-status{flex:none;font-size:9px;font-weight:600;border-radius:99px;padding:2px 6px;line-height:1.2;color:#16a36a;background:rgba(34,192,122,.12)}
+  .pf-status.off{color:#8ba0b3;background:rgba(139,160,179,.14)}
+  .pf-sub{font-size:10px;color:var(--ink3);margin-top:3px;line-height:1.4;word-break:break-word}
+  .pf-grid{display:flex;flex-direction:column;gap:7px;margin-top:10px;padding-top:10px;border-top:.5px solid var(--line)}
+  .pf-field{display:flex;align-items:flex-start;gap:8px;font-size:10.5px;line-height:1.45}
+  .pf-field>span{flex:none;width:54px;color:var(--ink3)}
+  .pf-field>b{min-width:0;flex:1;font-weight:550;color:var(--ink);word-break:break-all}
+  .pf-tags{display:flex;flex-wrap:wrap;gap:4px;min-width:0;flex:1}
+  .pf-tag{font-style:normal;font-size:9px;font-weight:600;border-radius:5px;padding:2px 6px;line-height:1.25;background:#eef3f9;color:var(--ink2)}
+  .pf-tag.admin{background:#fff1e6;color:#d46b08}
+  .pf-tag.org{background:var(--blue-soft);color:var(--blue)}
+  .pf-overview{margin-top:11px;width:100%;height:30px;border-radius:6px;background:#f4f8fd;border:.5px solid var(--line);font-size:10.5px;font-weight:600;color:var(--ink2);cursor:pointer;transition:background-color .12s ease,color .12s ease}
+  .pf-overview:hover{background:var(--blue-soft);color:var(--blue)}
   @media (max-width:1320px){.hstats{display:none}}
 
   .topology-icon{display:inline-flex;align-items:center;justify-content:center;line-height:1}
@@ -571,6 +594,19 @@
   :scope.theme-dark .notif-opt .nm,
   :scope.theme-dark .notif-empty{color:#7f96af}
   :scope.theme-dark .notif-skel i{background:rgba(255,255,255,.09)}
+  :scope.theme-dark .profile-pop{background:rgba(17,29,46,.98);border-color:rgba(255,255,255,.09);box-shadow:0 20px 50px rgba(0,0,0,.5)}
+  :scope.theme-dark .pf-name-row,
+  :scope.theme-dark .pf-field>b{color:#e7effb}
+  :scope.theme-dark .pf-sub,
+  :scope.theme-dark .pf-field>span{color:#7f96af}
+  :scope.theme-dark .pf-grid{border-top-color:rgba(255,255,255,.08)}
+  :scope.theme-dark .pf-tag{background:rgba(255,255,255,.07);color:#9bb0c8}
+  :scope.theme-dark .pf-tag.admin{background:rgba(245,161,61,.16);color:#ffc069}
+  :scope.theme-dark .pf-tag.org{background:rgba(47,111,237,.22);color:#9dc0ff}
+  :scope.theme-dark .pf-status{background:rgba(34,192,122,.15);color:#3ad195}
+  :scope.theme-dark .pf-status.off{background:rgba(255,255,255,.08);color:#8fa5be}
+  :scope.theme-dark .pf-overview{background:rgba(255,255,255,.06);border-color:rgba(255,255,255,.08);color:#b9cbe0}
+  :scope.theme-dark .pf-overview:hover{background:rgba(47,111,237,.2);color:#9dc0ff}
   :scope.theme-dark .avatar{border-color:rgba(255,255,255,.22);box-shadow:0 6px 14px rgba(0,0,0,.3)}
 
   :scope.theme-dark .timeline{background:rgba(17,29,46,.86);border-color:rgba(255,255,255,.08);box-shadow:0 8px 26px rgba(0,0,0,.28)}

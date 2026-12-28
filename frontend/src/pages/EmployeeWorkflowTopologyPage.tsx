@@ -35,7 +35,7 @@ import type {
 } from '../api/types';
 import { useAuth } from '../auth/AuthContext';
 import { useTheme } from '../theme/ThemeContext';
-import { formatDateTime } from '../ui/meta';
+import { formatDateTime, PLATFORM_ROLE_META } from '../ui/meta';
 import WorkflowNodeDrawer from './WorkflowNodeDrawer';
 import {
   STAGE_HEIGHT,
@@ -155,6 +155,9 @@ export default function EmployeeWorkflowTopologyPage() {
   const [notifOpen, setNotifOpen] = useState(false);
   const [notifLoading, setNotifLoading] = useState(false);
   const [notifItems, setNotifItems] = useState<NotificationResponse[]>([]);
+  const [profileOpen, setProfileOpen] = useState(false);
+  const [profileLoading, setProfileLoading] = useState(false);
+  const [profileDetail, setProfileDetail] = useState<EmployeeResponse | null>(null);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
 
   const toastSeq = useRef(0);
@@ -354,6 +357,18 @@ export default function EmployeeWorkflowTopologyPage() {
     }
   };
 
+  const toggleProfile = () => {
+    const next = !profileOpen;
+    setProfileOpen(next);
+    if (next) {
+      setProfileLoading(true);
+      identityApi.employee(currentUser.employeeId)
+        .then((data) => setProfileDetail(data))
+        .catch(() => setProfileDetail(null))
+        .finally(() => setProfileLoading(false));
+    }
+  };
+
   /* ------------------------------- 任务与评估数据 ------------------------------- */
   const tasks = workflow?.tasks ?? [];
   const task: WorkflowTaskNode | null = useMemo(
@@ -408,19 +423,29 @@ export default function EmployeeWorkflowTopologyPage() {
       if (empOpen && !el.closest('.empwrap')) setEmpOpen(false);
       if (taskOpen && !el.closest('.taskchip')) setTaskOpen(false);
       if (notifOpen && !el.closest('.notifwrap')) setNotifOpen(false);
+      if (profileOpen && !el.closest('.profilewrap')) setProfileOpen(false);
     };
     window.addEventListener('pointerdown', onPointerDown);
     return () => window.removeEventListener('pointerdown', onPointerDown);
-  }, [empOpen, taskOpen, notifOpen]);
+  }, [empOpen, taskOpen, notifOpen, profileOpen]);
 
   useEffect(() => {
-    if (!notifOpen) return undefined;
+    if (!notifOpen && !profileOpen) return undefined;
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setNotifOpen(false);
+      if (event.key === 'Escape') {
+        setNotifOpen(false);
+        setProfileOpen(false);
+      }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [notifOpen]);
+  }, [notifOpen, profileOpen]);
+
+  useEffect(() => {
+    setProfileOpen(false);
+    setProfileDetail(null);
+    setProfileLoading(false);
+  }, [currentUser.employeeId]);
 
   /* ------------------------------- 画布尺寸、缩放、平移 ------------------------------- */
   useEffect(() => {
@@ -1252,8 +1277,80 @@ export default function EmployeeWorkflowTopologyPage() {
           <button type="button" className="blackbtn" onClick={() => navigate('/requirements')}>
             <PlusOutlined /> 新建需求
           </button>
-          <div className="avatar" data-tip={`${currentUser.name} · 返回平台总览`} onClick={() => navigate('/overview')}>
-            {currentUser.name.slice(0, 1)}
+          <div className="profilewrap">
+            <button
+              type="button"
+              className={`avatar${profileOpen ? ' on' : ''}`}
+              aria-haspopup="dialog"
+              aria-expanded={profileOpen}
+              aria-label={`${currentUser.name}，查看人员信息`}
+              data-tip={`${currentUser.name} · 查看人员信息`}
+              onClick={toggleProfile}
+            >
+              {currentUser.name.slice(0, 1)}
+            </button>
+            <div
+              className={`profile-pop${profileOpen ? ' open' : ''}`}
+              role="dialog"
+              aria-label="人员信息"
+              aria-hidden={!profileOpen}
+            >
+              <div className="pf-head">
+                <span className="pf-av">{currentUser.name.slice(0, 1)}</span>
+                <div className="pf-id">
+                  <div className="pf-name-row">
+                    <b>{profileDetail?.name ?? currentUser.name}</b>
+                    <span className={`pf-status${(profileDetail?.status ?? 'ACTIVE') === 'ACTIVE' ? '' : ' off'}`}>
+                      {profileLoading ? '加载中' : (profileDetail?.status ?? 'ACTIVE') === 'ACTIVE' ? '在职' : '停用'}
+                    </span>
+                  </div>
+                  <div className="pf-sub">
+                    {(profileDetail?.employeeNo ?? currentUser.employeeNo)} · {(profileDetail?.title ?? currentUser.title ?? '未设置岗位')}
+                  </div>
+                </div>
+              </div>
+              <div className="pf-grid">
+                <div className="pf-field">
+                  <span>部门</span>
+                  <b>{profileDetail?.departmentName ?? currentUser.departmentName ?? '—'}</b>
+                </div>
+                <div className="pf-field">
+                  <span>平台角色</span>
+                  <div className="pf-tags">
+                    {(profileDetail?.platformRoles ?? currentUser.platformRoles).length > 0 ? (
+                      (profileDetail?.platformRoles ?? currentUser.platformRoles).map((role) => (
+                        <em
+                          key={role}
+                          className={`pf-tag${role === 'PLATFORM_ADMIN' ? ' admin' : role === 'ORG_ADMIN' ? ' org' : ''}`}
+                        >
+                          {PLATFORM_ROLE_META[role]?.label ?? role}
+                        </em>
+                      ))
+                    ) : (
+                      <em className="pf-tag plain">普通员工</em>
+                    )}
+                  </div>
+                </div>
+                <div className="pf-field">
+                  <span>邮箱</span>
+                  <b>{profileLoading ? '加载中…' : (profileDetail?.email || '—')}</b>
+                </div>
+                <div className="pf-field">
+                  <span>加入时间</span>
+                  <b>{profileLoading ? '加载中…' : formatDateTime(profileDetail?.createdAt)}</b>
+                </div>
+              </div>
+              <button
+                type="button"
+                className="pf-overview"
+                onClick={() => {
+                  setProfileOpen(false);
+                  navigate('/overview');
+                }}
+              >
+                返回平台总览
+              </button>
+            </div>
           </div>
         </header>
 

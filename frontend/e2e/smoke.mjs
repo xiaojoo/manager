@@ -745,6 +745,30 @@ async function main() {
     await openPop.waitFor({ state: 'hidden', timeout: 5000 });
     ok('拓扑页通知铃铛点击弹出系统通知下拉列表');
   });
+
+  await step('张伟：拓扑页头像圆角与人员信息弹层', async () => {
+    const avatar = page.locator('.profilewrap .avatar');
+    await avatar.waitFor({ state: 'visible', timeout: 8000 });
+    const radius = await page.evaluate(() => {
+      const av = document.querySelector('.profilewrap .avatar');
+      const btn = document.querySelector('.topbar .blackbtn');
+      if (!av || !btn) return null;
+      return { avatar: getComputedStyle(av).borderRadius, button: getComputedStyle(btn).borderRadius };
+    });
+    if (!radius || radius.avatar !== radius.button) {
+      throw new Error(`头像圆角应与左侧按钮一致：${JSON.stringify(radius)}`);
+    }
+    await avatar.click();
+    const profilePop = page.locator('.profile-pop.open');
+    await profilePop.waitFor({ state: 'visible', timeout: 5000 });
+    await expectText(profilePop, '张伟');
+    await expectText(profilePop, 'ZHANGWEI');
+    await profilePop.getByRole('button', { name: '返回平台总览' }).waitFor({ state: 'visible' });
+    await shot('12-topology-profile.png');
+    await page.keyboard.press('Escape');
+    await profilePop.waitFor({ state: 'hidden', timeout: 5000 });
+    ok('头像圆角与左侧按钮一致，点击弹出人员信息');
+  });
 }
 
 let failed = false;
