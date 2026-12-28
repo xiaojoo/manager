@@ -285,6 +285,13 @@ export default function ProjectsPage() {
                 </Typography.Title>
                 <span className="muted mono">{detail.code}</span>
                 <ProjectRoleTag role={detail.myRole} />
+                <Button
+                  size="small"
+                  type="primary"
+                  onClick={() => navigate(`/requirements?projectId=${detail.id}`)}
+                >
+                  查看项目需求
+                </Button>
               </Space>
             </div>
           ) : (
@@ -300,9 +307,6 @@ export default function ProjectsPage() {
                   编辑项目
                 </Button>
               )}
-              <Button size="small" type="primary" onClick={() => navigate(`/requirements?projectId=${detail.id}`)}>
-                查看项目需求
-              </Button>
             </Space>
           ) : null
         }
