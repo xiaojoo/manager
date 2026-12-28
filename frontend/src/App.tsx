@@ -10,9 +10,50 @@ import RequirementsPage from './pages/RequirementsPage';
 import EmployeeWorkflowTopologyPage from './pages/EmployeeWorkflowTopologyPage';
 
 export default function App() {
-  const { loading, error, me, refresh } = useAuth();
+  const { loading, error, me, signedOut, devUsers, switchUser, refresh } = useAuth();
 
   if (!me) {
+    if (signedOut && !loading) {
+      return (
+        <div className="login-shell">
+          <div className="login-card">
+            <div className="login-brand">
+              <span className="login-mark">企</span>
+              <div>
+                <div className="login-brand-t">企业管理平台</div>
+                <div className="login-brand-s">Enterprise Workspace</div>
+              </div>
+            </div>
+            <div className="login-heading">选择员工身份登录</div>
+            <div className="login-desc">已退出登录，请选择一名演示员工重新进入平台。</div>
+            <div className="login-users">
+              {devUsers.length === 0 ? (
+                <div className="login-empty">暂无可登录员工，请确认后端服务已启动。</div>
+              ) : (
+                devUsers.map((u) => (
+                  <button
+                    key={u.id}
+                    type="button"
+                    className="login-user"
+                    data-login-user={u.employeeNo}
+                    onClick={() => void switchUser(u.employeeNo)}
+                  >
+                    <span className="login-av">{u.name.slice(0, 1)}</span>
+                    <span className="login-info">
+                      <span className="login-name-row">
+                        <b>{u.name}</b>
+                        <small>{u.employeeNo}</small>
+                      </span>
+                      <span className="login-sub">{u.title ?? '员工'} · {u.departmentName ?? '未分配部门'}</span>
+                    </span>
+                  </button>
+                ))
+              )}
+            </div>
+          </div>
+        </div>
+      );
+    }
     return (
       <div className="login-shell">
         {loading ? (

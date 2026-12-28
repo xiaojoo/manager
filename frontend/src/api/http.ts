@@ -35,6 +35,11 @@ export function setDevUser(employeeNo: string) {
   localStorage.setItem(STORAGE_KEY, employeeNo);
 }
 
+export function clearDevUser() {
+  currentEmployeeNo = '';
+  localStorage.removeItem(STORAGE_KEY);
+}
+
 type QueryValue = string | number | boolean | undefined | null | Array<string | number>;
 
 export interface RequestOptions {

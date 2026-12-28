@@ -777,11 +777,41 @@ async function main() {
     await profilePop.waitFor({ state: 'visible', timeout: 5000 });
     await expectText(profilePop, '张伟');
     await expectText(profilePop, 'ZHANGWEI');
-    await profilePop.getByRole('button', { name: '返回平台总览' }).waitFor({ state: 'visible' });
+    await profilePop.getByRole('button', { name: '退出登录' }).waitFor({ state: 'visible' });
     await shot('12-topology-profile.png');
     await page.keyboard.press('Escape');
     await profilePop.waitFor({ state: 'hidden', timeout: 5000 });
     ok('左侧品牌与右侧内容垂直居中，头像圆角与左侧按钮一致，点击弹出人员信息');
+  });
+
+  await step('张伟：退出登录并重新选择员工登录', async () => {
+    const avatar = page.locator('.profilewrap .avatar');
+    await avatar.click();
+    const profilePop = page.locator('.profile-pop.open');
+    await profilePop.getByRole('button', { name: '退出登录' }).click();
+    const loginCard = page.locator('.login-card');
+    await loginCard.waitFor({ state: 'visible', timeout: 8000 });
+    await expectText(loginCard, '选择员工身份登录');
+    await expectText(loginCard, '系统管理员');
+    const signedOutState = await page.evaluate(() => ({
+      employeeNo: localStorage.getItem('manager.employeeNo'),
+      signedOut: localStorage.getItem('manager.signedOut'),
+    }));
+    if (signedOutState.employeeNo !== null || signedOutState.signedOut !== '1') {
+      throw new Error(`退出登录应清除当前员工身份并标记已退出：${JSON.stringify(signedOutState)}`);
+    }
+    await shot('13-login-after-logout.png');
+    await page.locator('[data-login-user="ADMIN"]').click();
+    await page.locator('.topbar .brand').waitFor({ state: 'visible', timeout: 10000 });
+    await page.locator('.profilewrap .avatar').waitFor({ state: 'visible', timeout: 10000 });
+    const loggedInState = await page.evaluate(() => ({
+      employeeNo: localStorage.getItem('manager.employeeNo'),
+      signedOut: localStorage.getItem('manager.signedOut'),
+    }));
+    if (loggedInState.employeeNo !== 'ADMIN' || loggedInState.signedOut !== null) {
+      throw new Error(`重新登录后应恢复员工身份：${JSON.stringify(loggedInState)}`);
+    }
+    ok('退出登录清除当前身份并回到员工登录页，重新登录成功');
   });
 }
 

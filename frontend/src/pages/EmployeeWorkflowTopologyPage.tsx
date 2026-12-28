@@ -104,7 +104,7 @@ const DRILL_TITLE: Record<DrillState['kind'], string> = {
 export default function EmployeeWorkflowTopologyPage() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
-  const { me } = useAuth();
+  const { me, logout } = useAuth();
   const currentUser = me!;
   const isAdmin = currentUser.platformRoles.some((role) => role === 'PLATFORM_ADMIN' || role === 'ORG_ADMIN');
 
@@ -1342,13 +1342,13 @@ export default function EmployeeWorkflowTopologyPage() {
               </div>
               <button
                 type="button"
-                className="pf-overview"
+                className="pf-logout"
                 onClick={() => {
                   setProfileOpen(false);
-                  navigate('/overview');
+                  logout();
                 }}
               >
-                返回平台总览
+                退出登录
               </button>
             </div>
           </div>

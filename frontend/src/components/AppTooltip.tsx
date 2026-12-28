@@ -31,6 +31,8 @@ function findCandidate(
     target.closest<HTMLElement>('[title]')?.removeAttribute('title');
     return null;
   }
+  // 下拉框展开期间不显示页面气泡，避免鼠标移入选项时误触发标签或控件提示
+  if (document.querySelector('.ant-select-dropdown:not(.ant-select-dropdown-hidden)')) return null;
   const tipEl = target.closest<HTMLElement>('[data-tip]');
   const titled = target.closest<HTMLElement>('[title]');
   const tipText = tipEl ? (tipEl.getAttribute('data-tip') ?? '').trim() : '';
