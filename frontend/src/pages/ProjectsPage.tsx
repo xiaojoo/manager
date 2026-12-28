@@ -317,7 +317,7 @@ export default function ProjectsPage() {
                   >
                     编辑
                   </Button>
-                  <Button size="small" type="link" onClick={() => navigate(`/requirements?projectId=${record.id}`)}>
+                  <Button size="small" onClick={() => navigate(`/requirements?projectId=${record.id}`)}>
                     查看需求
                   </Button>
                 </Space>
