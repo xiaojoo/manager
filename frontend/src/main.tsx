@@ -22,7 +22,10 @@ createRoot(document.getElementById('root')!).render(
           colorSuccess: '#22c07a',
           colorWarning: '#f5a13d',
           colorError: '#e05555',
-          borderRadius: 10,
+          borderRadius: 7,
+          borderRadiusLG: 10,
+          borderRadiusSM: 4,
+          borderRadiusXS: 2,
           fontFamily:
             "'Inter', 'SF Pro Text', -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif",
         },
