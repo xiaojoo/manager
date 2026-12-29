@@ -15,6 +15,7 @@ public enum RequirementLifecycleType {
     SUBMITTED_FOR_ACCEPTANCE,
     ACCEPTED_DONE,
     RETURNED_FOR_REWORK,
+    AI_EVALUATED,
     REOPENED,
     CANCELLED,
     TRANSFERRED

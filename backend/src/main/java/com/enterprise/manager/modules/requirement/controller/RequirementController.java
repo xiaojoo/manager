@@ -8,8 +8,11 @@ import com.enterprise.manager.modules.requirement.dto.CreateRequirementRequest;
 import com.enterprise.manager.modules.requirement.dto.LogProgressRequest;
 import com.enterprise.manager.modules.requirement.dto.ReasonRequest;
 import com.enterprise.manager.modules.requirement.dto.RequirementActivityResponse;
+import com.enterprise.manager.modules.requirement.dto.RequirementClaimRequest;
 import com.enterprise.manager.modules.requirement.dto.RequirementCommentResponse;
 import com.enterprise.manager.modules.requirement.dto.RequirementDetailResponse;
+import com.enterprise.manager.modules.requirement.dto.RequirementManualCloseRequest;
+import com.enterprise.manager.modules.requirement.dto.RequirementSubmitAcceptanceRequest;
 import com.enterprise.manager.modules.requirement.dto.RequirementSummaryResponse;
 import com.enterprise.manager.modules.requirement.dto.TransferRequirementRequest;
 import com.enterprise.manager.modules.requirement.dto.UpdateRequirementRequest;
@@ -23,6 +26,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -44,6 +48,7 @@ public class RequirementController {
 
     @GetMapping
     public ApiResponse<PageResult<RequirementSummaryResponse>> search(
+            @RequestHeader(value = "X-View-User", required = false) String viewUserNo,
             @RequestParam(name = "projectId", required = false) Long projectId,
             @RequestParam(name = "statuses", required = false) List<RequirementStatus> statuses,
             @RequestParam(name = "priority", required = false) RequirementPriority priority,
@@ -55,8 +60,8 @@ public class RequirementController {
             @RequestParam(name = "page", defaultValue = "0") int page,
             @RequestParam(name = "size", defaultValue = "20") int size,
             @RequestParam(name = "sort", defaultValue = "createdAt,desc") String sort) {
-        return ApiResponse.ok(requirementService.search(currentUserProvider.require(), projectId, statuses, priority,
-                assigneeId, requesterId, keyword, overdue, unassigned, page, size, sort));
+        return ApiResponse.ok(requirementService.search(currentUserProvider.require(), viewUserNo, projectId, statuses,
+                priority, assigneeId, requesterId, keyword, overdue, unassigned, page, size, sort));
     }
 
     @PostMapping
@@ -65,8 +70,10 @@ public class RequirementController {
     }
 
     @GetMapping("/{id}")
-    public ApiResponse<RequirementDetailResponse> get(@PathVariable("id") Long id) {
-        return ApiResponse.ok(requirementService.get(id, currentUserProvider.require()));
+    public ApiResponse<RequirementDetailResponse> get(
+            @PathVariable("id") Long id,
+            @RequestHeader(value = "X-View-User", required = false) String viewUserNo) {
+        return ApiResponse.ok(requirementService.get(id, viewUserNo, currentUserProvider.require()));
     }
 
     @PutMapping("/{id}")
@@ -113,8 +120,10 @@ public class RequirementController {
     }
 
     @PostMapping("/{id}/claim")
-    public ApiResponse<RequirementDetailResponse> claim(@PathVariable("id") Long id) {
-        return ApiResponse.ok("领取成功", requirementService.claim(id, currentUserProvider.require()));
+    public ApiResponse<RequirementDetailResponse> claim(
+            @PathVariable("id") Long id,
+            @RequestBody(required = false) RequirementClaimRequest request) {
+        return ApiResponse.ok("领取成功", requirementService.claim(id, request, currentUserProvider.require()));
     }
 
     @PostMapping("/{id}/assign")
@@ -130,8 +139,24 @@ public class RequirementController {
     }
 
     @PostMapping("/{id}/submit-acceptance")
-    public ApiResponse<RequirementDetailResponse> submitAcceptance(@PathVariable("id") Long id) {
-        return ApiResponse.ok("已提交验收", requirementService.submitAcceptance(id, currentUserProvider.require()));
+    public ApiResponse<RequirementDetailResponse> submitAcceptance(
+            @PathVariable("id") Long id,
+            @Valid @RequestBody(required = false) RequirementSubmitAcceptanceRequest request) {
+        return ApiResponse.ok("已提交验收", requirementService.submitAcceptance(id, request, currentUserProvider.require()));
+    }
+
+    @PostMapping("/{id}/confirm-ai-complete")
+    public ApiResponse<RequirementDetailResponse> confirmAiComplete(@PathVariable("id") Long id) {
+        return ApiResponse.ok("已确认 AI 评估结果并结单",
+                requirementService.confirmAiComplete(id, currentUserProvider.require()));
+    }
+
+    @PostMapping("/{id}/manual-close")
+    public ApiResponse<RequirementDetailResponse> manualClose(
+            @PathVariable("id") Long id,
+            @Valid @RequestBody(required = false) RequirementManualCloseRequest request) {
+        return ApiResponse.ok("需求已主动关闭",
+                requirementService.manualClose(id, request, currentUserProvider.require()));
     }
 
     @PostMapping("/{id}/reopen")
@@ -153,8 +178,10 @@ public class RequirementController {
     }
 
     @GetMapping("/{id}/comments")
-    public ApiResponse<List<RequirementCommentResponse>> comments(@PathVariable("id") Long id) {
-        return ApiResponse.ok(requirementService.listComments(id, currentUserProvider.require()));
+    public ApiResponse<List<RequirementCommentResponse>> comments(
+            @PathVariable("id") Long id,
+            @RequestHeader(value = "X-View-User", required = false) String viewUserNo) {
+        return ApiResponse.ok(requirementService.listComments(id, viewUserNo, currentUserProvider.require()));
     }
 
     @PostMapping("/{id}/comments")
@@ -164,7 +191,9 @@ public class RequirementController {
     }
 
     @GetMapping("/{id}/activities")
-    public ApiResponse<List<RequirementActivityResponse>> activities(@PathVariable("id") Long id) {
-        return ApiResponse.ok(requirementService.listActivities(id, currentUserProvider.require()));
+    public ApiResponse<List<RequirementActivityResponse>> activities(
+            @PathVariable("id") Long id,
+            @RequestHeader(value = "X-View-User", required = false) String viewUserNo) {
+        return ApiResponse.ok(requirementService.listActivities(id, viewUserNo, currentUserProvider.require()));
     }
 }

@@ -17,12 +17,13 @@ import {
   PlusOutlined,
   ProjectOutlined,
   ReloadOutlined,
+  RightOutlined,
   SearchOutlined,
   SunOutlined,
   TeamOutlined,
 } from '@ant-design/icons';
 import dayjs from 'dayjs';
-import { evaluationApi, identityApi, notificationApi, projectApi, requirementApi, topologyApi } from '../api/endpoints';
+import { authApi, evaluationApi, identityApi, notificationApi, projectApi, requirementApi, topologyApi } from '../api/endpoints';
 import { describeError } from '../api/http';
 import type {
   EmployeeResponse,
@@ -50,6 +51,117 @@ import {
 import type { CanvasModel, CardSpec, DrillState, MilestoneTick, NodeTarget } from './workflowCanvas';
 import '../styles/topology.css';
 
+const ROLE_PERMISSIONS: Record<string, string[]> = {
+  PLATFORM_ADMIN: [
+    '维护员工平台角色',
+    '查看全部项目与需求（只读）',
+    '查看任意员工工作流拓扑',
+    '查询全站审计日志',
+    '运维 Outbox 事件与人工重试',
+    '查看组织目录与部门结构',
+  ],
+  ORG_ADMIN: [
+    '新建 / 编辑 / 停用 / 启用人员',
+    '维护部门机构与层级',
+    '新建并发布项目、授权项目管理员',
+    '维护项目组及成员',
+    '维护员工外部账号映射',
+    '查看全部项目与需求',
+    '查看审计日志',
+  ],
+};
+
+interface JobPermission {
+  label: string;
+  allowed: boolean;
+}
+
+/** 按岗位展示的权限拓扑：明确标出是否具备上传代码等关键功能权限 */
+const JOB_PERMISSIONS: Record<string, JobPermission[]> = {
+  产品经理: [
+    { label: '提报需求', allowed: true },
+    { label: '需求验收与反馈', allowed: true },
+    { label: '查看所属项目组项目与需求', allowed: true },
+    { label: '发表评论与上传交付材料', allowed: true },
+    { label: '上传代码', allowed: false },
+    { label: '提交验收结论', allowed: false },
+  ],
+  高级项目经理: [
+    { label: '需求分诊与分派', allowed: true },
+    { label: '新建并发布项目', allowed: true },
+    { label: '维护项目成员与项目组', allowed: true },
+    { label: '查看项目与需求', allowed: true },
+    { label: '查看代码变更', allowed: true },
+    { label: '上传代码', allowed: false },
+  ],
+  前端工程师: [
+    { label: '领取并执行需求', allowed: true },
+    { label: '上传代码', allowed: true },
+    { label: '提交交付材料与验收', allowed: true },
+    { label: '登记工时', allowed: true },
+    { label: '发表评论', allowed: true },
+    { label: '验收需求', allowed: false },
+  ],
+  后端工程师: [
+    { label: '领取并执行需求', allowed: true },
+    { label: '上传代码', allowed: true },
+    { label: '提交交付材料与验收', allowed: true },
+    { label: '登记工时', allowed: true },
+    { label: '发表评论', allowed: true },
+    { label: '验收需求', allowed: false },
+  ],
+  测试工程师: [
+    { label: '查看代码变更', allowed: true },
+    { label: '验收需求并提交结论', allowed: true },
+    { label: '登记工时', allowed: true },
+    { label: '发表评论', allowed: true },
+    { label: '上传代码', allowed: false },
+    { label: '领取开发需求', allowed: false },
+  ],
+  视觉设计师: [
+    { label: '提报需求', allowed: true },
+    { label: '上传设计稿等交付材料', allowed: true },
+    { label: '发表评论', allowed: true },
+    { label: '查看所属项目组项目', allowed: true },
+    { label: '上传代码', allowed: false },
+    { label: '提交验收结论', allowed: false },
+  ],
+  数据运营专员: [
+    { label: '提报需求', allowed: true },
+    { label: '查看所属项目组数据与需求', allowed: true },
+    { label: '上传交付材料', allowed: true },
+    { label: '发表评论', allowed: true },
+    { label: '上传代码', allowed: false },
+    { label: '提交验收结论', allowed: false },
+  ],
+  平台管理员: [
+    { label: '维护员工平台角色', allowed: true },
+    { label: '查看全部项目与需求', allowed: true },
+    { label: '查看任意员工工作流拓扑', allowed: true },
+    { label: '查询全站审计日志', allowed: true },
+    { label: '上传代码', allowed: false },
+  ],
+  组织管理员: [
+    { label: '维护人员与部门机构', allowed: true },
+    { label: '新建并发布项目', allowed: true },
+    { label: '维护项目组及成员', allowed: true },
+    { label: '查看全部项目与需求', allowed: true },
+    { label: '上传代码', allowed: false },
+  ],
+};
+
+const DEFAULT_JOB_PERMISSIONS: JobPermission[] = [
+  { label: '查看所属项目组项目与需求', allowed: true },
+  { label: '提报需求', allowed: true },
+  { label: '发表评论', allowed: true },
+  { label: '上传交付材料', allowed: true },
+  { label: '上传代码', allowed: false },
+  { label: '提交验收结论', allowed: false },
+];
+
+const jobPermissionsOf = (title?: string | null): JobPermission[] =>
+  (title && JOB_PERMISSIONS[title]) || DEFAULT_JOB_PERMISSIONS;
+
 const ZONES = [
   { key: 'all', label: '全部' },
   { key: 'origin', label: '发起' },
@@ -75,6 +187,15 @@ interface DayTick {
 
 /** 时间轴展示最近 14 天（含今天），点击或拖动选择日期区间作为真实筛选条件 */
 const TICK_DAYS = 14;
+/** 下钻时画布整体下移的像素，避免被顶部面包屑遮挡 */
+const DRILL_SHIFT = 26;
+/** 多选任务时顶部切换标签条占用的高度，画布顺势下移 */
+const SEL_SHIFT = 40;
+/** 交付概览每页展示的任务条数（分页后不再限制任务总数） */
+const DOCK_PAGE_SIZE = 5;
+const stageShiftOf = (hasDrill: boolean, multiSelected: boolean) => (
+  (hasDrill ? DRILL_SHIFT : 0) + (!hasDrill && multiSelected ? SEL_SHIFT : 0)
+);
 
 type PriorityKey = 'urgent' | 'high' | 'normal';
 const PRIORITIES: PriorityKey[] = ['urgent', 'high', 'normal'];
@@ -82,6 +203,12 @@ const PRIORITY_META: Record<PriorityKey, { label: string; color: string; cls: st
   urgent: { label: '紧急', color: '#ec5a8a', cls: 'h' },
   high: { label: '高优', color: '#f5a13d', cls: 'm' },
   normal: { label: '常规', color: '#2f7fe0', cls: 'l' },
+};
+
+const TASK_PRIORITY_RANK: Record<string, number> = { URGENT: 4, HIGH: 3, MEDIUM: 2, LOW: 1 };
+const TASK_STATUS_RANK: Record<string, number> = {
+  IN_PROGRESS: 5, REWORK: 4, IN_REVIEW: 3, OPEN: 2, SUBMITTED: 2, TRIAGE: 2, ON_HOLD: 1,
+  DONE: 0, REJECTED: 0, CANCELLED: 0,
 };
 
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
@@ -104,7 +231,8 @@ const DRILL_TITLE: Record<DrillState['kind'], string> = {
 export default function EmployeeWorkflowTopologyPage() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
-  const { me, logout } = useAuth();
+  const { me, logout, loginEmployeeNo } = useAuth();
+  const notifyUser = loginEmployeeNo ?? me?.employeeNo;
   const currentUser = me!;
   const isAdmin = currentUser.platformRoles.some((role) => role === 'PLATFORM_ADMIN' || role === 'ORG_ADMIN');
 
@@ -121,6 +249,9 @@ export default function EmployeeWorkflowTopologyPage() {
   const [refreshTick, setRefreshTick] = useState(0);
   const [syncAt, setSyncAt] = useState<string>('');
   const [taskId, setTaskId] = useState<number | null>(null);
+  const [selectedTaskIds, setSelectedTaskIds] = useState<number[]>([]);
+  const [dockPage, setDockPage] = useState(0);
+  const [showPermissionTopology, setShowPermissionTopology] = useState(false);
   const [bundle, setBundle] = useState<EvaluationBundleResponse | null>(null);
   const [projects, setProjects] = useState<ProjectResponse[]>([]);
   const [reqs, setReqs] = useState<RequirementSummaryResponse[]>([]);
@@ -159,6 +290,12 @@ export default function EmployeeWorkflowTopologyPage() {
   const [profileLoading, setProfileLoading] = useState(false);
   const [profileDetail, setProfileDetail] = useState<EmployeeResponse | null>(null);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
+  const [identityApps, setIdentityApps] = useState<RequirementSummaryResponse[]>([]);
+  const [identityApprovals, setIdentityApprovals] = useState<RequirementSummaryResponse[]>([]);
+  const [identityTasksLoading, setIdentityTasksLoading] = useState(false);
+
+  const multiSelected = selectedTaskIds.length > 1;
+  const stageShift = stageShiftOf(!!drill, multiSelected);
 
   const toastSeq = useRef(0);
   const toast = useCallback((text: string) => {
@@ -197,26 +334,9 @@ export default function EmployeeWorkflowTopologyPage() {
   /* ------------------------------- 解析默认员工 ------------------------------- */
   useEffect(() => {
     if (targetEmployeeId != null) return undefined;
-    let alive = true;
-    if (!isAdmin) {
-      setTargetEmployeeId(currentUser.employeeId);
-      return undefined;
-    }
-    (async () => {
-      let empId: number | null = null;
-      try {
-        const done = await requirementApi.search({ statuses: ['DONE'], size: 20 });
-        const latest = done.items.find((item) => item.assigneeId != null) ?? done.items[0];
-        if (latest?.assigneeId) empId = latest.assigneeId;
-      } catch {
-        // 无法解析默认交付人时回退到当前登录员工
-      }
-      if (alive) setTargetEmployeeId(empId ?? currentUser.employeeId);
-    })();
-    return () => {
-      alive = false;
-    };
-  }, [targetEmployeeId, isAdmin, currentUser.employeeId]);
+    setTargetEmployeeId(currentUser.employeeId);
+    return undefined;
+  }, [targetEmployeeId, currentUser.employeeId]);
 
   /* ------------------------------- 拉取工作流 ------------------------------- */
   useEffect(() => {
@@ -242,14 +362,36 @@ export default function EmployeeWorkflowTopologyPage() {
         mountRequirementRef.current = null;
         setWorkflow(data);
         setSyncAt(data.generatedAt || new Date().toISOString());
-        setTaskId((current) => {
-          if (wanted && data.tasks.some((item) => item.id === wanted)) return wanted;
-          if (!firstForEmployee && current && data.tasks.some((item) => item.id === current)) return current;
-          const picked =
-            data.tasks.find((item) => item.status === 'DONE' && item.releases.length > 0)
-            ?? data.tasks.find((item) => item.status === 'DONE')
-            ?? data.tasks[0];
-          return picked?.id ?? null;
+        if (firstForEmployee) {
+          setShowPermissionTopology(false);
+          setDockPage(0);
+        }
+        const sorted = [...data.tasks].sort((a, b) => {
+          const pa = TASK_PRIORITY_RANK[a.priority] ?? 0;
+          const pb = TASK_PRIORITY_RANK[b.priority] ?? 0;
+          if (pa !== pb) return pb - pa;
+          const sa = TASK_STATUS_RANK[a.status] ?? 0;
+          const sb = TASK_STATUS_RANK[b.status] ?? 0;
+          if (sa !== sb) return sb - sa;
+          return b.id - a.id;
+        });
+        const current = taskIdRef.current;
+        let nextTaskId: number | null = null;
+        if (wanted && data.tasks.some((item) => item.id === wanted)) nextTaskId = wanted;
+        else if (!firstForEmployee && current && data.tasks.some((item) => item.id === current)) nextTaskId = current;
+        else nextTaskId = sorted[0]?.id ?? null;
+        setTaskId(nextTaskId);
+        if (firstForEmployee || pickedTask !== null) {
+          const idx = nextTaskId != null ? sorted.findIndex((item) => item.id === nextTaskId) : -1;
+          setDockPage(idx >= 0 ? Math.floor(idx / DOCK_PAGE_SIZE) : 0);
+        }
+        setSelectedTaskIds((prev) => {
+          if (firstForEmployee || pickedTask !== null) {
+            return nextTaskId != null ? [nextTaskId] : [];
+          }
+          const valid = prev.filter((id) => data.tasks.some((item) => item.id === id));
+          if (nextTaskId != null && !valid.includes(nextTaskId)) valid.push(nextTaskId);
+          return valid;
         });
       })
       .catch((error) => {
@@ -292,7 +434,7 @@ export default function EmployeeWorkflowTopologyPage() {
   useEffect(() => {
     let alive = true;
     const refresh = () => {
-      notificationApi.unreadCount()
+      notificationApi.unreadCount(notifyUser)
         .then((res) => { if (alive) setUnread(res.count ?? 0); })
         .catch(() => undefined);
     };
@@ -307,7 +449,7 @@ export default function EmployeeWorkflowTopologyPage() {
   const loadNotifications = async () => {
     setNotifLoading(true);
     try {
-      const page = await notificationApi.list({ page: 0, size: 8 });
+      const page = await notificationApi.list({ page: 0, size: 8 }, notifyUser);
       setNotifItems(page.items);
     } catch (error) {
       toast(`加载系统通知失败：${describeError(error)}`);
@@ -328,7 +470,7 @@ export default function EmployeeWorkflowTopologyPage() {
   const handleNotificationClick = async (item: NotificationResponse) => {
     try {
       if (!item.readAt) {
-        const updated = await notificationApi.markRead(item.id);
+        const updated = await notificationApi.markRead(item.id, notifyUser);
         setNotifItems((prev) => prev.map((entry) => (entry.id === item.id ? updated : entry)));
         const res = await notificationApi.unreadCount();
         setUnread(res.count ?? 0);
@@ -347,7 +489,7 @@ export default function EmployeeWorkflowTopologyPage() {
 
   const handleReadAllNotifications = async () => {
     try {
-      await notificationApi.markAllRead();
+      await notificationApi.markAllRead(notifyUser);
       const now = new Date().toISOString();
       setNotifItems((prev) => prev.map((item) => (item.readAt ? item : { ...item, readAt: now })));
       setUnread(0);
@@ -362,7 +504,8 @@ export default function EmployeeWorkflowTopologyPage() {
     setProfileOpen(next);
     if (next) {
       setProfileLoading(true);
-      identityApi.employee(currentUser.employeeId)
+      authApi.me(loginEmployeeNo ?? currentUser.employeeNo)
+        .then((profile) => identityApi.employee(profile.employeeId))
         .then((data) => setProfileDetail(data))
         .catch(() => setProfileDetail(null))
         .finally(() => setProfileLoading(false));
@@ -376,6 +519,36 @@ export default function EmployeeWorkflowTopologyPage() {
     [tasks, taskId],
   );
   const taskKey = task?.id ?? null;
+
+  useEffect(() => {
+    if (!workflow || (tasks.length > 0 && !showPermissionTopology)) {
+      setIdentityApps([]);
+      setIdentityApprovals([]);
+      return undefined;
+    }
+    let alive = true;
+    setIdentityTasksLoading(true);
+    Promise.all([
+      requirementApi.search({ requesterId: workflow.employee.id, page: 0, size: 6, sort: 'updatedAt,desc' }),
+      requirementApi.search({ statuses: ['SUBMITTED', 'TRIAGE', 'IN_REVIEW'], page: 0, size: 6, sort: 'updatedAt,desc' }),
+    ])
+      .then(([apps, approvals]) => {
+        if (!alive) return;
+        setIdentityApps(apps.items);
+        setIdentityApprovals(approvals.items);
+      })
+      .catch(() => {
+        if (!alive) return;
+        setIdentityApps([]);
+        setIdentityApprovals([]);
+      })
+      .finally(() => {
+        if (alive) setIdentityTasksLoading(false);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [workflow, tasks.length, showPermissionTopology, refreshTick]);
 
   useEffect(() => {
     if (!taskKey) {
@@ -461,10 +634,8 @@ export default function EmployeeWorkflowTopologyPage() {
     return () => observer.disconnect();
   }, []);
 
-  const DRILL_SHIFT = 26;
-  const fitFor = useCallback((size: { w: number; h: number }, hasDrill: boolean) => {
+  const fitFor = useCallback((size: { w: number; h: number }, shift: number) => {
     if (!size.w || !size.h) return;
-    const shift = hasDrill ? DRILL_SHIFT : 0;
     const next = Math.max(0.5, Math.min(1, Math.min((size.w - 28) / STAGE_WIDTH, (size.h - 28 - shift) / STAGE_HEIGHT)));
     setZoom(Number(next.toFixed(3)));
     setOffset({ x: 0, y: 0 });
@@ -473,7 +644,7 @@ export default function EmployeeWorkflowTopologyPage() {
   useEffect(() => {
     if (!fittedRef.current && canvasSize.w > 0) {
       fittedRef.current = true;
-      fitFor(canvasSize, false);
+      fitFor(canvasSize, 0);
     }
   }, [canvasSize, fitFor]);
 
@@ -509,7 +680,7 @@ export default function EmployeeWorkflowTopologyPage() {
   const onCanvasPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
     if (event.button !== 0) return;
     const el = event.target as HTMLElement;
-    if (el.closest('button, a, input, .tcard, .shield, .searchdock, .minimap, .canvas-note, .drillbar, .rail, .dockwrap, .toasts')) {
+    if (el.closest('button, a, input, .tcard, .shield, .searchdock, .minimap, .canvas-note, .drillbar, .rail, .dockwrap, .toasts, .selbar, .idt-wrap')) {
       return;
     }
     dragRef.current = { x: event.clientX, y: event.clientY, ox: offset.x, oy: offset.y };
@@ -539,11 +710,11 @@ export default function EmployeeWorkflowTopologyPage() {
     const widthPct = clamp((viewW / STAGE_WIDTH) * 100, 4, 100);
     const heightPct = clamp((viewH / STAGE_HEIGHT) * 100, 4, 100);
     const centerX = STAGE_WIDTH / 2 - offset.x / zoom;
-    const centerY = STAGE_HEIGHT / 2 - (offset.y + (drill ? DRILL_SHIFT : 0)) / zoom;
+    const centerY = STAGE_HEIGHT / 2 - (offset.y + stageShift) / zoom;
     const leftPct = clamp(((centerX - viewW / 2) / STAGE_WIDTH) * 100, 0, 100 - widthPct);
     const topPct = clamp(((centerY - viewH / 2) / STAGE_HEIGHT) * 100, 0, 100 - heightPct);
     return { left: leftPct, top: topPct, width: widthPct, height: heightPct };
-  }, [canvasSize, zoom, offset, drill]);
+  }, [canvasSize, zoom, offset, stageShift]);
 
   const onMinimapClick = (event: React.MouseEvent<HTMLDivElement>) => {
     const stage = event.currentTarget.querySelector('.mm-stage') as HTMLElement | null;
@@ -630,21 +801,69 @@ export default function EmployeeWorkflowTopologyPage() {
   }, [rangeIdx, dayTicks]);
 
   /* ------------------------------- 交互动作 ------------------------------- */
-  const selectTask = (id: number) => {
-    if (id === taskId) {
-      setTaskOpen(false);
-      return;
-    }
-    setTaskId(id);
-    setDrill(null);
-    fitFor(canvasSize, false);
-    setDetail(null);
-    setActiveCard(null);
-    setTaskOpen(false);
+  const syncRequirementUrl = (id: number) => {
     const next = new URLSearchParams(searchParams);
     if (targetEmployeeId) next.set('employeeId', String(targetEmployeeId));
     next.set('requirementId', String(id));
     setSearchParams(next, { replace: true });
+  };
+
+  // 切换画布展示的任务（白名单：必须存在于当前已选任务中）
+  const activateTask = (id: number, nextSelected: number[]) => {
+    setSelectedTaskIds(nextSelected);
+    setTaskId(id);
+    const idx = orderedTasks.findIndex((item) => item.id === id);
+    if (idx >= 0) setDockPage(Math.floor(idx / DOCK_PAGE_SIZE));
+    setShowPermissionTopology(false);
+    setDrill(null);
+    fitFor(canvasSize, stageShiftOf(false, nextSelected.length > 1));
+    setDetail(null);
+    setActiveCard(null);
+    setTaskOpen(false);
+    syncRequirementUrl(id);
+  };
+
+  const selectTask = (id: number) => {
+    const nextSelected = selectedTaskIds.includes(id) ? selectedTaskIds : [...selectedTaskIds, id];
+    if (id === taskId) {
+      setSelectedTaskIds(nextSelected);
+      setTaskOpen(false);
+      setShowPermissionTopology(false);
+      return;
+    }
+    activateTask(id, nextSelected);
+  };
+
+  // 画布左上角任务切换下拉：单选切换，当前任务即唯一已选任务
+  const switchTask = (id: number) => {
+    if (id === taskId) {
+      setSelectedTaskIds([id]);
+      setTaskOpen(false);
+      setShowPermissionTopology(false);
+      return;
+    }
+    activateTask(id, [id]);
+  };
+
+  // 交付概览复选框：支持同时勾选多个任务；取消当前任务时自动切换到其他已选任务
+  const toggleTaskSelected = (id: number) => {
+    if (selectedTaskIds.includes(id)) {
+      const remaining = selectedTaskIds.filter((item) => item !== id);
+      if (id === taskId) {
+        if (remaining.length === 0) {
+          toast('至少保留一个任务用于查看拓扑');
+          return;
+        }
+        activateTask(remaining[remaining.length - 1], remaining);
+        return;
+      }
+      setSelectedTaskIds(remaining);
+      if (!drill) fitFor(canvasSize, stageShiftOf(false, remaining.length > 1));
+      return;
+    }
+    const nextSelected = [...selectedTaskIds, id];
+    setSelectedTaskIds(nextSelected);
+    if (!drill) fitFor(canvasSize, stageShiftOf(false, nextSelected.length > 1));
   };
 
   const chooseEmployee = (id: number, keepTaskId?: number) => {
@@ -655,9 +874,12 @@ export default function EmployeeWorkflowTopologyPage() {
       return;
     }
     setDrill(null);
-    fitFor(canvasSize, false);
+    fitFor(canvasSize, 0);
     setDetail(null);
     setActiveCard(null);
+    setShowPermissionTopology(false);
+    setSelectedTaskIds([]);
+    setDockPage(0);
     pendingTaskRef.current = keepTaskId ?? 0;
     mountRequirementRef.current = keepTaskId ?? null;
     setTaskId(keepTaskId ?? null);
@@ -691,7 +913,7 @@ export default function EmployeeWorkflowTopologyPage() {
     setDetail(null);
     setActiveCard(null);
     setDrill(next);
-    fitFor(canvasSize, true);
+    fitFor(canvasSize, DRILL_SHIFT);
     toast(`已下钻：${DRILL_TITLE[next.kind]}`);
   };
 
@@ -700,7 +922,7 @@ export default function EmployeeWorkflowTopologyPage() {
     setActiveCard(null);
     const next = drill?.kind === 'commit' ? { kind: 'code-list' as const } : null;
     setDrill(next);
-    fitFor(canvasSize, next != null);
+    fitFor(canvasSize, stageShiftOf(next != null, multiSelected));
   };
 
   const drillDepth = drill ? (drill.kind === 'commit' ? 2 : 1) : 0;
@@ -719,7 +941,35 @@ export default function EmployeeWorkflowTopologyPage() {
     () => (timeRange ? tasks.filter((item) => taskActivityDates(item).some((value) => inTimeRange(value))) : tasks),
     [tasks, timeRange, inTimeRange],
   );
-  const dockTasks = visibleTasks.slice(0, 5);
+  // 交付概览排序：优先级高 → 状态靠前 → 新建任务优先，与默认展示任务的选取口径一致
+  const orderedTasks = useMemo(() => [...visibleTasks].sort((a, b) => {
+    const pa = TASK_PRIORITY_RANK[a.priority] ?? 0;
+    const pb = TASK_PRIORITY_RANK[b.priority] ?? 0;
+    if (pa !== pb) return pb - pa;
+    const sa = TASK_STATUS_RANK[a.status] ?? 0;
+    const sb = TASK_STATUS_RANK[b.status] ?? 0;
+    if (sa !== sb) return sb - sa;
+    return b.id - a.id;
+  }), [visibleTasks]);
+  const showIdentityView = workflow != null && !drill && (showPermissionTopology || !model);
+  // 交付概览分页：每页 5 条，任务总数不设上限
+  const dockPageCount = Math.max(1, Math.ceil(orderedTasks.length / DOCK_PAGE_SIZE));
+  const safeDockPage = Math.min(dockPage, dockPageCount - 1);
+  const dockTasks = orderedTasks.slice(safeDockPage * DOCK_PAGE_SIZE, (safeDockPage + 1) * DOCK_PAGE_SIZE);
+  // 已选任务切换条：交付概览复选框可多选，多选后在画布顶部按勾选顺序切换
+  const selectedTasks = selectedTaskIds
+    .map((id) => tasks.find((item) => item.id === id))
+    .filter((item): item is WorkflowTaskNode => !!item);
+  const showSelectedTabs = selectedTasks.length > 1 && !drill && !showIdentityView;
+
+  useEffect(() => {
+    if (dockPage > dockPageCount - 1) setDockPage(dockPageCount - 1);
+  }, [dockPage, dockPageCount]);
+
+  // 多选状态变化时重新适配画布，给顶部切换条留出空间
+  useEffect(() => {
+    if (fittedRef.current && !drill) fitFor(canvasSize, stageShiftOf(false, multiSelected));
+  }, [multiSelected, drill, canvasSize, fitFor]);
 
   const describeTimeRange = useCallback(
     (start: string, end: string) => {
@@ -750,11 +1000,13 @@ export default function EmployeeWorkflowTopologyPage() {
       const end = endTick.date;
       if (a === b && timeRange && timeRange.start === start && timeRange.end === end) {
         setTimeRange(null);
+        setDockPage(0);
         toast(`已取消时间筛选 · ${startTick.display}`);
         return;
       }
       const info = describeTimeRange(start, end);
       setTimeRange({ start, end });
+      setDockPage(0);
       const span = a === b ? startTick.display : `${startTick.display} – ${endTick.display}`;
       const summary = info.taskCount > 0 ? `${info.taskCount} 个任务有动态` : '所选时间段暂无任务动态';
       toast(`已按时间筛选：${span} · ${info.days} 天 · ${info.milestoneCount} 个里程碑 · ${summary}`);
@@ -765,6 +1017,7 @@ export default function EmployeeWorkflowTopologyPage() {
   const clearTimeRange = () => {
     setTimeRange(null);
     setDragRange(null);
+    setDockPage(0);
     toast('已清除时间筛选');
   };
 
@@ -853,6 +1106,7 @@ export default function EmployeeWorkflowTopologyPage() {
     setZoneFilter('all');
     setTimeRange(null);
     setDragRange(null);
+    setDockPage(0);
     toast('已重置搜索、分区与时间筛选');
   };
 
@@ -1409,7 +1663,7 @@ export default function EmployeeWorkflowTopologyPage() {
               className="ibtn"
               data-tip="适配画布"
               aria-label="适配画布"
-              onClick={() => { fitFor(canvasSize, !!drill); toast('画布已适配视口'); }}
+              onClick={() => { fitFor(canvasSize, stageShift); toast('画布已适配视口'); }}
             >
               <FullscreenOutlined />
             </button>
@@ -1431,20 +1685,20 @@ export default function EmployeeWorkflowTopologyPage() {
               onPointerCancel={endPan}
             >
               <aside className="rail" aria-label="主导航">
-                <button type="button" className="rbtn active" data-tip="工作流拓扑（当前页）" aria-label="工作流拓扑">
+                <button type="button" className="rbtn active" data-tip="工作流拓扑（当前页）" data-tip-placement="right" aria-label="工作流拓扑">
                   <span className="topology-icon"><AppstoreOutlined /></span>
                 </button>
-                <button type="button" className="rbtn" data-tip="需求收件箱" aria-label="需求收件箱" onClick={() => navigate('/requirements')}>
+                <button type="button" className="rbtn" data-tip="需求收件箱" data-tip-placement="right" aria-label="需求收件箱" onClick={() => navigate('/requirements')}>
                   {pendingTriage > 0 && <span className="dot" />}
                   <span className="topology-icon"><InboxOutlined /></span>
                 </button>
-                <button type="button" className="rbtn" data-tip="项目与任务" aria-label="项目与任务" onClick={() => navigate('/projects')}>
+                <button type="button" className="rbtn" data-tip="项目与任务" data-tip-placement="right" aria-label="项目与任务" onClick={() => navigate('/projects')}>
                   <span className="topology-icon"><ProjectOutlined /></span>
                 </button>
-                <button type="button" className="rbtn" data-tip="成员与权限" aria-label="成员与权限" onClick={() => navigate('/org')}>
+                <button type="button" className="rbtn" data-tip="成员与权限" data-tip-placement="right" aria-label="成员与权限" onClick={() => navigate('/org')}>
                   <span className="topology-icon"><TeamOutlined /></span>
                 </button>
-                <button type="button" className="rbtn" data-tip="审计与监控" aria-label="审计与监控" onClick={() => navigate('/audit')}>
+                <button type="button" className="rbtn" data-tip="审计与监控" data-tip-placement="right" aria-label="审计与监控" onClick={() => navigate('/audit')}>
                   <span className="topology-icon"><LineChartOutlined /></span>
                 </button>
               </aside>
@@ -1495,7 +1749,7 @@ export default function EmployeeWorkflowTopologyPage() {
                             role="option"
                             aria-selected={item.id === taskId}
                             className={`task-opt${item.id === taskId ? ' on' : ''}`}
-                            onClick={() => selectTask(item.id)}
+                            onClick={() => switchTask(item.id)}
                           >
                             <span className="tl">
                               <span>#{item.id} {item.title}</span>
@@ -1521,6 +1775,18 @@ export default function EmployeeWorkflowTopologyPage() {
                       时间 {rangeLabel} <span className="x">×</span>
                     </button>
                   )}
+                  <button
+                    type="button"
+                    className={`chip${showPermissionTopology ? ' on' : ''}`}
+                    onClick={() => {
+                      setShowPermissionTopology((value) => !value);
+                      setDrill(null);
+                      setDetail(null);
+                      setActiveCard(null);
+                    }}
+                  >
+                    岗位权限
+                  </button>
                   <button type="button" className="chip reset" onClick={resetFilter}>
                     重置
                   </button>
@@ -1545,10 +1811,168 @@ export default function EmployeeWorkflowTopologyPage() {
                   {visibleTasks.length > 0 ? ` · 下方 ${visibleTasks.length} 个任务有动态` : ' · 可拖动时间轴重选时段'}
                 </div>
               )}
+              {showIdentityView && workflow && (
+                <div className="idt-wrap">
+                  <div className="idt-root">
+                    <div className="idt-root-card">
+                      <span className="ci-av">{workflow.employee.name.slice(0, 1)}</span>
+                      <div className="ci-name">
+                        <b>{workflow.employee.name}</b>
+                        <span>{workflow.employee.employeeNo} · {workflow.employee.title ?? '未设置岗位'} · {workflow.employee.department ?? '—'}</span>
+                      </div>
+                      <em className={`ci-status${workflow.employee.status === 'ACTIVE' ? '' : ' off'}`}>
+                        {workflow.employee.status === 'ACTIVE' ? '在职' : '停用'}
+                      </em>
+                    </div>
+                  </div>
+                  <div className="idt-bus" aria-hidden="true" />
+                  <div className="idt-branches">
+                    <div className="idt-branch">
+                      <div className="idt-hub">
+                        <span className="idt-hub-icon"><InboxOutlined /></span>
+                        <div>
+                          <b>申请任务</b>
+                          <span>{identityTasksLoading ? '加载中…' : `${identityApps.length} 项发起申请`}</span>
+                        </div>
+                      </div>
+                      <div className="idt-spine" aria-hidden="true" />
+                      <div className="idt-leaves">
+                        {identityApps.length === 0 ? (
+                          <div className="idt-empty">{identityTasksLoading ? '加载中…' : '暂无申请任务'}</div>
+                        ) : identityApps.map((item) => (
+                          <button
+                            key={item.id}
+                            type="button"
+                            className="idt-node"
+                            onClick={() => navigate(`/requirements?open=${item.id}`)}
+                          >
+                            <div className="idt-node-top">
+                              <span className={`pill ${pillClass(item.status)}`}>{statusLabel(item.status)}</span>
+                              <em>#{item.id}</em>
+                            </div>
+                            <b>{item.title}</b>
+                            <span>{item.projectName ?? '未归属项目'}</span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                    <div className="idt-branch">
+                      <div className="idt-hub">
+                        <span className="idt-hub-icon idt-hub-icon-approve"><CheckOutlined /></span>
+                        <div>
+                          <b>审批任务</b>
+                          <span>{identityTasksLoading ? '加载中…' : `${identityApprovals.length} 项待审批任务`}</span>
+                        </div>
+                      </div>
+                      <div className="idt-spine" aria-hidden="true" />
+                      <div className="idt-leaves">
+                        {identityApprovals.length === 0 ? (
+                          <div className="idt-empty">{identityTasksLoading ? '加载中…' : '暂无审批任务'}</div>
+                        ) : identityApprovals.map((item) => (
+                          <button
+                            key={item.id}
+                            type="button"
+                            className="idt-node"
+                            onClick={() => navigate(`/requirements?open=${item.id}`)}
+                          >
+                            <div className="idt-node-top">
+                              <span className={`pill ${pillClass(item.status)}`}>{statusLabel(item.status)}</span>
+                              <em>#{item.id}</em>
+                            </div>
+                            <b>{item.title}</b>
+                            <span>{item.projectName ?? '未归属项目'} · {item.assigneeName ?? '待领取'}</span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                    <div className="idt-branch">
+                      <div className="idt-hub">
+                        <span className="idt-hub-icon idt-hub-icon-perm"><TeamOutlined /></span>
+                        <div>
+                          <b>岗位与权限</b>
+                          <span>
+                            {workflow.employee.title ?? '普通员工'}
+                            {(workflow.employee.platformRoles ?? []).length > 0
+                              ? ` · ${(workflow.employee.platformRoles ?? []).length} 个平台角色`
+                              : ' · 基础权限'}
+                          </span>
+                        </div>
+                      </div>
+                      <div className="idt-spine" aria-hidden="true" />
+                      <div className="idt-leaves">
+                        <div className="idt-node idt-node-perm">
+                          <div className="idt-node-top">
+                            <span className="ci-role-badge plain">岗位 · {workflow.employee.title ?? '普通员工'}</span>
+                          </div>
+                          <div className="ci-perm-list">
+                            {jobPermissionsOf(workflow.employee.title).map((perm) => (
+                              <em key={perm.label} className={perm.allowed ? 'allow' : 'deny'}>{perm.label}</em>
+                            ))}
+                          </div>
+                        </div>
+                        {(workflow.employee.platformRoles ?? []).map((role) => (
+                          <div key={role} className="idt-node idt-node-perm">
+                            <div className="idt-node-top">
+                              <span className="ci-role-badge">{PLATFORM_ROLE_META[role as keyof typeof PLATFORM_ROLE_META]?.label ?? role}</span>
+                            </div>
+                            <div className="ci-perm-list">
+                              {(ROLE_PERMISSIONS[role] ?? []).map((perm) => (
+                                <em key={perm} className="allow">{perm}</em>
+                              ))}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="idt-hint">
+                    {tasks.length === 0
+                      ? '当前身份暂无关联工作流任务，以上展示其身份工作信息、申请 / 审批任务与权限拓扑。'
+                      : '以上展示该身份的岗位权限、平台角色权限与申请 / 审批任务拓扑。'}
+                  </div>
+                  {showPermissionTopology && (
+                    <button
+                      type="button"
+                      className="idt-back"
+                      onClick={() => setShowPermissionTopology(false)}
+                    >
+                      <LeftOutlined /> 返回任务拓扑
+                    </button>
+                  )}
+                </div>
+              )}
+
+              {showSelectedTabs && (
+                <div className="selbar" role="tablist" aria-label="已选任务切换">
+                  <span className="sbl">已选任务 <b>{selectedTasks.length}</b></span>
+                  {selectedTasks.map((item) => (
+                    <span key={item.id} className={`seltab${item.id === taskId ? ' on' : ''}`}>
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={item.id === taskId}
+                        className="stab-main"
+                        onClick={() => selectTask(item.id)}
+                      >
+                        <em>#{item.id}</em>
+                        <span className="stab-t">{item.title}</span>
+                      </button>
+                      <button
+                        type="button"
+                        className="stab-x"
+                        aria-label={`取消选择 ${item.title}`}
+                        onClick={() => toggleTaskSelected(item.id)}
+                      >
+                        ×
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              )}
 
               <div
                 className="stage"
-                style={{ transform: `translate(${offset.x}px, ${offset.y + (drill ? DRILL_SHIFT : 0)}px) scale(${zoom})`, visibility: model ? 'visible' : 'hidden' }}
+                style={{ display: showIdentityView ? 'none' : undefined, transform: `translate(${offset.x}px, ${offset.y + stageShift}px) scale(${zoom})`, visibility: model ? 'visible' : 'hidden' }}
               >
                 {model && (
                   <>
@@ -1885,6 +2309,27 @@ export default function EmployeeWorkflowTopologyPage() {
                         </span>
                       </div>
                       <div className="tools">
+                        <div className="dock-pager" aria-label="交付概览分页">
+                          <button
+                            type="button"
+                            aria-label="上一页"
+                            disabled={safeDockPage <= 0}
+                            onClick={() => setDockPage(Math.max(0, safeDockPage - 1))}
+                          >
+                            <LeftOutlined />
+                          </button>
+                          <span className="pg">
+                            第 <b>{visibleTasks.length === 0 ? 0 : safeDockPage + 1}</b> / {dockPageCount} 页
+                          </span>
+                          <button
+                            type="button"
+                            aria-label="下一页"
+                            disabled={safeDockPage >= dockPageCount - 1}
+                            onClick={() => setDockPage(Math.min(dockPageCount - 1, safeDockPage + 1))}
+                          >
+                            <RightOutlined />
+                          </button>
+                        </div>
                         <button type="button" data-tip="刷新" onClick={onRefresh}><ReloadOutlined /></button>
                       </div>
                     </div>
@@ -1907,29 +2352,42 @@ export default function EmployeeWorkflowTopologyPage() {
                               </td>
                             </tr>
                           )}
-                          {dockTasks.map((item) => (
-                            <tr
-                              key={item.id}
-                              data-task={item.id}
-                              className={item.id === taskId ? 'on' : ''}
-                              onClick={() => selectTask(item.id)}
-                            >
-                              <td>
-                                <span className="ck" style={{ background: item.id === taskId ? 'var(--blue)' : 'var(--check-track)' }}>
-                                  <CheckOutlined />
-                                </span>
-                              </td>
-                              <td>
-                                <div className="nm">{item.title}</div>
-                                <div className="ep" style={{ marginTop: 2 }}>
-                                  #{item.id} · {item.projectName ?? '未归属'} · {item.assignee?.name ?? '待分派'}
-                                </div>
-                              </td>
-                              <td><span className={`pill ${pillClass(item.status)}`}>{statusLabel(item.status)}</span></td>
-                              <td style={{ textAlign: 'right' }}>{item.participants.length} 人</td>
-                              <td>{item.codeChanges.length} 次</td>
-                            </tr>
-                          ))}
+                          {dockTasks.map((item) => {
+                            const checked = selectedTaskIds.includes(item.id);
+                            return (
+                              <tr
+                                key={item.id}
+                                data-task={item.id}
+                                className={`${item.id === taskId ? 'on' : ''}${checked ? ' checked' : ''}`}
+                                onClick={() => selectTask(item.id)}
+                              >
+                                <td>
+                                  <button
+                                    type="button"
+                                    role="checkbox"
+                                    aria-checked={checked}
+                                    aria-label={`选择任务 ${item.title}`}
+                                    className={`ck${checked ? ' on' : ''}`}
+                                    onClick={(event) => {
+                                      event.stopPropagation();
+                                      toggleTaskSelected(item.id);
+                                    }}
+                                  >
+                                    {checked && <CheckOutlined />}
+                                  </button>
+                                </td>
+                                <td>
+                                  <div className="nm">{item.title}</div>
+                                  <div className="ep" style={{ marginTop: 2 }}>
+                                    #{item.id} · {item.projectName ?? '未归属'} · {item.assignee?.name ?? '待分派'}
+                                  </div>
+                                </td>
+                                <td><span className={`pill ${pillClass(item.status)}`}>{statusLabel(item.status)}</span></td>
+                                <td style={{ textAlign: 'right' }}>{item.participants.length} 人</td>
+                                <td>{item.codeChanges.length} 次</td>
+                              </tr>
+                            );
+                          })}
                         </tbody>
                       </table>
                     </div>

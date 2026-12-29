@@ -81,8 +81,11 @@ public class TopologyService {
             throw new ForbiddenException("只有平台管理员或组织管理员可以查看其他员工的工作流拓扑");
         }
         EmployeeResponse employee = employeeService.get(employeeId);
+        List<String> platformRoles = identity.findById(employeeId)
+                .map(ref -> ref.platformRoles().stream().map(Enum::name).sorted().toList())
+                .orElse(List.of());
         EmployeeNode subject = new EmployeeNode(employee.id(), employee.employeeNo(), employee.name(), employee.title(),
-                employee.departmentName(), employee.status().name());
+                employee.departmentName(), employee.status().name(), platformRoles);
         Set<Long> visible = access.findVisibleProjectIds(actor.employeeId(), actor.platformRoles());
         List<Requirement> tasks = visible.isEmpty() ? List.of()
                 : workflows.findTasks(visible, employeeId, requirementId, TaskWorkflow.ACTIONS.keySet());

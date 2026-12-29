@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
 
-type Placement = 'top' | 'bottom';
+type Placement = 'top' | 'bottom' | 'right';
 
 interface TooltipState {
   text: string;
@@ -44,6 +44,20 @@ function findCandidate(
   if (tableHead) {
     tableHead.querySelectorAll<HTMLElement>('[title]').forEach((el) => el.removeAttribute('title'));
     tableHead.removeAttribute('title');
+    return null;
+  }
+  // 分页器不显示任何悬停气泡（同时清理分页按钮自带的 title 防止原生提示）
+  const pagination = target.closest<HTMLElement>('.ant-pagination');
+  if (pagination) {
+    pagination.querySelectorAll<HTMLElement>('[title]').forEach((el) => el.removeAttribute('title'));
+    pagination.removeAttribute('title');
+    return null;
+  }
+  // 需求收件箱顶部视角切换标签（Segmented）不显示任何悬停气泡
+  const segmented = target.closest<HTMLElement>('.ant-segmented, .req-scope-row');
+  if (segmented) {
+    segmented.querySelectorAll<HTMLElement>('[title]').forEach((el) => el.removeAttribute('title'));
+    segmented.removeAttribute('title');
     return null;
   }
   // 下拉框选项自带的 title 仅用于文本溢出提示，不显示任何气泡（同时移除 title 防止浏览器原生提示）
@@ -220,6 +234,18 @@ export default function AppTooltip() {
     const bh = bubble.offsetHeight;
     const vw = window.innerWidth;
     const vh = window.innerHeight;
+    if (tip.anchor.getAttribute('data-tip-placement') === 'right') {
+      const rightLeft = rect.right + GAP;
+      if (rightLeft + bw <= vw - MARGIN) {
+        setCoords({
+          left: Math.round(rightLeft),
+          top: Math.round(Math.max(MARGIN, Math.min(rect.top + rect.height / 2 - bh / 2, vh - bh - MARGIN))),
+          placement: 'right',
+          arrowX: 0,
+        });
+        return;
+      }
+    }
     let placement: Placement = 'top';
     let top = anchorTop - bh - GAP;
     if (top < MARGIN) {

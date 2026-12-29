@@ -19,9 +19,17 @@ public record CreateProjectRequest(
         @Size(max = 2000, message = "项目描述不超过 2000 字")
         String description,
 
+        Long projectGroupId,
+
         @NotNull(message = "初始项目管理员不能为空")
         Long initialAdminId,
 
         @Size(max = 10, message = "最多上传 10 个附件")
         List<Long> attachmentIds) {
+
+    /** 兼容未指定项目组的旧调用。 */
+    public CreateProjectRequest(String code, String name, String description, Long initialAdminId,
+                                List<Long> attachmentIds) {
+        this(code, name, description, null, initialAdminId, attachmentIds);
+    }
 }

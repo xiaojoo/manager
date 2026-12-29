@@ -49,6 +49,8 @@ public interface RequirementRepository extends JpaRepository<Requirement, Long>,
 
     List<Requirement> findByProjectIdOrderByIdDesc(Long projectId);
 
+    List<Requirement> findByParentIdOrderByIdAsc(Long parentId);
+
     long countByProjectId(Long projectId);
 
     boolean existsByProjectIdAndAssigneeIdAndStatusIn(Long projectId, Long assigneeId,

@@ -10,6 +10,7 @@ import {
   Input,
   InputNumber,
   Modal,
+  Rate,
   Select,
   Skeleton,
 } from 'antd';
@@ -26,13 +27,17 @@ import {
   FireOutlined,
   GiftOutlined,
   HistoryOutlined,
+  LockOutlined,
+  MessageOutlined,
   PlusOutlined,
   RollbackOutlined,
   SearchOutlined,
+  SendOutlined,
   StarFilled,
   TeamOutlined,
   ThunderboltOutlined,
   TrophyOutlined,
+  UnlockOutlined,
   UserOutlined,
 } from '@ant-design/icons';
 import { attachmentApi, taskHallApi } from '../api/endpoints';
@@ -200,9 +205,15 @@ export default function TaskHallPage() {
   const [publishOpen, setPublishOpen] = useState(false);
   const [publishing, setPublishing] = useState(false);
   const [submitOpen, setSubmitOpen] = useState(false);
+  const [deliveryMode, setDeliveryMode] = useState<'submit' | 'append'>('submit');
   const [submitting, setSubmitting] = useState(false);
   const [submitNote, setSubmitNote] = useState('');
   const [submitFiles, setSubmitFiles] = useState<File[]>([]);
+  const [commentText, setCommentText] = useState('');
+  const [commentFiles, setCommentFiles] = useState<File[]>([]);
+  const [commentRating, setCommentRating] = useState(5);
+  const [commenting, setCommenting] = useState(false);
+  const [commentsToggling, setCommentsToggling] = useState(false);
   const [reviewMode, setReviewMode] = useState<'approve' | 'reject' | null>(null);
   const [reviewing, setReviewing] = useState(false);
   const [reviewScore, setReviewScore] = useState<number>(90);
@@ -261,6 +272,12 @@ export default function TaskHallPage() {
     }, 80);
     return () => window.clearTimeout(timer);
   }, [filter, category]);
+
+  useEffect(() => {
+    setCommentText('');
+    setCommentFiles([]);
+    setCommentRating(5);
+  }, [detailId]);
 
   const categories = useMemo(() => {
     const seen = new Map<string, string>();
@@ -397,16 +414,18 @@ export default function TaskHallPage() {
     }
   };
 
-  const openSubmitModal = () => {
+  const openSubmitModal = (mode: 'submit' | 'append' = 'submit') => {
+    setDeliveryMode(mode);
     setSubmitNote('');
     setSubmitFiles([]);
     setSubmitOpen(true);
   };
 
   const handleSubmitDelivery = async (task: TaskHallTaskResponse) => {
+    const appendMode = deliveryMode === 'append';
     const note = submitNote.trim();
     if (!note) {
-      message.warning('请填写交付说明');
+      message.warning(appendMode ? '请填写追加交付内容' : '请填写交付说明');
       return;
     }
     setSubmitting(true);
@@ -416,17 +435,64 @@ export default function TaskHallPage() {
         const uploaded = await attachmentApi.upload(file, 'TASK_HALL');
         attachmentIds.push(uploaded.id);
       }
-      const updated = await taskHallApi.submit(task.id, { note, attachmentIds });
+      const updated = appendMode
+        ? await taskHallApi.appendDelivery(task.id, { note, attachmentIds })
+        : await taskHallApi.submit(task.id, { note, attachmentIds });
       setSubmitOpen(false);
       setSubmitNote('');
       setSubmitFiles([]);
       await load(false);
       setDetailId(updated.id);
-      message.success('交付已提交，等待发榜人审批');
+      message.success(appendMode ? '追加内容已提交' : '交付已提交，等待发榜人审批');
     } catch (err) {
       message.error(describeError(err));
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const handleAddComment = async (task: TaskHallTaskResponse) => {
+    const content = commentText.trim();
+    if (!content) {
+      message.warning('请填写评论内容');
+      return;
+    }
+    setCommenting(true);
+    try {
+      const attachmentIds: number[] = [];
+      for (const file of commentFiles) {
+        const uploaded = await attachmentApi.upload(file, 'TASK_HALL_COMMENT');
+        attachmentIds.push(uploaded.id);
+      }
+      const updated = await taskHallApi.addComment(task.id, {
+        content,
+        rating: commentRating || null,
+        attachmentIds,
+      });
+      setCommentText('');
+      setCommentFiles([]);
+      setCommentRating(5);
+      await load(false);
+      setDetailId(updated.id);
+      message.success('评论已发表');
+    } catch (err) {
+      message.error(describeError(err));
+    } finally {
+      setCommenting(false);
+    }
+  };
+
+  const handleToggleComments = async (task: TaskHallTaskResponse, closed: boolean) => {
+    setCommentsToggling(true);
+    try {
+      const updated = await taskHallApi.setCommentsClosed(task.id, closed);
+      await load(false);
+      setDetailId(updated.id);
+      message.success(closed ? '评论已关闭' : '评论已重新开启');
+    } catch (err) {
+      message.error(describeError(err));
+    } finally {
+      setCommentsToggling(false);
     }
   };
 
@@ -1145,6 +1211,97 @@ export default function TaskHallPage() {
                 )}
               </section>
 
+              <section className="hall-detail-section hall-comments-section">
+                <div className="hall-comments-head">
+                  <h3><MessageOutlined /> 悬赏评论</h3>
+                  {detailTask.canManageComments && (
+                    <Button
+                      size="small"
+                      loading={commentsToggling}
+                      icon={detailTask.commentsClosed ? <UnlockOutlined /> : <LockOutlined />}
+                      onClick={() => void handleToggleComments(detailTask, !detailTask.commentsClosed)}
+                    >
+                      {detailTask.commentsClosed ? '开启评论' : '关闭评论'}
+                    </Button>
+                  )}
+                </div>
+                {detailTask.commentsClosed && (
+                  <div className="hall-comments-closed">
+                    <LockOutlined /> 评论已关闭
+                    {detailTask.canManageComments ? '，可点击右上角重新开启' : '，暂不能发表新评论'}
+                  </div>
+                )}
+                {detailTask.comments.length === 0 ? (
+                  <div className="hall-events-empty">暂无评论</div>
+                ) : (
+                  <ul className="hall-comment-list">
+                    {detailTask.comments.map((comment) => (
+                      <li key={comment.id} className="hall-comment">
+                        <span className="hall-comment-avatar">{comment.authorName.slice(0, 1)}</span>
+                        <div className="hall-comment-main">
+                          <div className="hall-comment-head">
+                            <b>{comment.authorName}</b>
+                            {comment.rating != null && (
+                              <Rate
+                                disabled
+                                value={comment.rating}
+                                count={5}
+                                className="hall-comment-stars"
+                              />
+                            )}
+                            <time>{formatDateTime(comment.createdAt)}</time>
+                          </div>
+                          <p>{comment.content}</p>
+                          {comment.attachments.length > 0 && (
+                            <div className="hall-comment-attachments">
+                              <AttachmentList attachments={comment.attachments} compact emptyText="" />
+                            </div>
+                          )}
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                {!detailTask.commentsClosed && (
+                  <div className="hall-comment-form">
+                    <TextArea
+                      id="hall-comment-input"
+                      rows={3}
+                      maxLength={1000}
+                      showCount
+                      value={commentText}
+                      disabled={commenting}
+                      onChange={(e) => setCommentText(e.target.value)}
+                      placeholder="说点什么…任何员工都可以参与讨论"
+                    />
+                    <AttachmentPicker
+                      files={commentFiles}
+                      onChange={setCommentFiles}
+                      disabled={commenting}
+                      hint="支持图片/常用文档，单个不超过 20MB，最多 10 个"
+                    />
+                    <div className="hall-comment-toolbar">
+                      <span className="hall-comment-rate">
+                        <span>评分</span>
+                        <Rate
+                          value={commentRating}
+                          disabled={commenting}
+                          onChange={(value) => setCommentRating(value)}
+                        />
+                      </span>
+                      <Button
+                        type="primary"
+                        icon={<SendOutlined />}
+                        loading={commenting}
+                        onClick={() => void handleAddComment(detailTask)}
+                      >
+                        发表评论
+                      </Button>
+                    </div>
+                  </div>
+                )}
+              </section>
+
               {detailTask.issuedByMe && detailTask.status === 'OPEN' && (
                 <div className="hall-issued-note">
                   <TeamOutlined /> 这是你发布的悬赏，等待其他道友接榜；不能接自己发布的悬赏。
@@ -1167,12 +1324,12 @@ export default function TaskHallPage() {
               )}
               {detailTask.claimedByMe && detailTask.status === 'SUBMITTED' && (
                 <div className="hall-claimed-note">
-                  <ClockCircleOutlined /> 交付已提交，等待发榜人审批评分。
+                  <ClockCircleOutlined /> 交付已提交，等待发榜人审批评分；结榜前可继续追加交付内容与附件。
                 </div>
               )}
               {detailTask.claimedByMe && detailTask.status === 'APPROVED' && (
                 <div className="hall-claimed-note">
-                  <CheckCircleFilled /> 发榜人已审批通过，等待发榜人关闭悬赏后结榜并发放功勋。
+                  <CheckCircleFilled /> 发榜人已审批通过，等待发榜人关闭悬赏后结榜并发放功勋；结榜前仍可追加交付内容。
                 </div>
               )}
               {detailTask.claimedByMe && detailTask.status === 'DONE' && (
@@ -1204,7 +1361,7 @@ export default function TaskHallPage() {
                   size="large"
                   className="hall-claim-btn"
                   icon={<CloudUploadOutlined />}
-                  onClick={openSubmitModal}
+                  onClick={() => openSubmitModal('submit')}
                 >
                   上传交付并提交
                 </Button>
@@ -1229,6 +1386,15 @@ export default function TaskHallPage() {
                   </Button>
                 </>
               )}
+              {detailTask.status === 'SUBMITTED' && detailTask.claimedByMe && (
+                <Button
+                  size="large"
+                  icon={<CloudUploadOutlined />}
+                  onClick={() => openSubmitModal('append')}
+                >
+                  追加交付
+                </Button>
+              )}
               {detailTask.status === 'SUBMITTED' && !detailTask.issuedByMe && (
                 <Button size="large" disabled>已提交 · 待审批</Button>
               )}
@@ -1242,7 +1408,16 @@ export default function TaskHallPage() {
                   关闭悬赏
                 </Button>
               )}
-              {detailTask.status === 'APPROVED' && !detailTask.issuedByMe && (
+              {detailTask.status === 'APPROVED' && detailTask.claimedByMe && (
+                <Button
+                  size="large"
+                  icon={<CloudUploadOutlined />}
+                  onClick={() => openSubmitModal('append')}
+                >
+                  追加交付
+                </Button>
+              )}
+              {detailTask.status === 'APPROVED' && !detailTask.issuedByMe && !detailTask.claimedByMe && (
                 <Button size="large" disabled>等待发榜人关闭</Button>
               )}
               {detailTask.status === 'DONE' && (
@@ -1255,11 +1430,11 @@ export default function TaskHallPage() {
 
       <Modal
         open={submitOpen}
-        title="上传交付并提交"
+        title={deliveryMode === 'append' ? '追加交付内容' : '上传交付并提交'}
         onCancel={() => { if (!submitting) setSubmitOpen(false); }}
         onOk={() => { if (detailTask) void handleSubmitDelivery(detailTask); }}
         confirmLoading={submitting}
-        okText="提交审批"
+        okText={deliveryMode === 'append' ? '确认追加' : '提交审批'}
         cancelText="取消"
         width={540}
         destroyOnHidden
@@ -1268,9 +1443,13 @@ export default function TaskHallPage() {
       >
         <div className="hall-action-form">
           <div className="hall-action-hint">
-            <CloudUploadOutlined /> 填写交付说明并可上传附件，提交后由发榜人审批评分；交付内容对所有同事可见。
+            <CloudUploadOutlined /> {deliveryMode === 'append'
+              ? '追加内容会累加到已有交付说明末尾，新上传的附件会一并展示；悬赏关闭前可持续追加。'
+              : '填写交付说明并可上传附件，提交后由发榜人审批评分；悬赏关闭前仍可继续追加交付内容。'}
           </div>
-          <label className="hall-action-label" htmlFor="hall-submit-note">交付说明 <em>*</em></label>
+          <label className="hall-action-label" htmlFor="hall-submit-note">
+            {deliveryMode === 'append' ? '追加内容' : '交付说明'} <em>*</em>
+          </label>
           <TextArea
             id="hall-submit-note"
             rows={4}
@@ -1279,7 +1458,9 @@ export default function TaskHallPage() {
             value={submitNote}
             disabled={submitting}
             onChange={(e) => setSubmitNote(e.target.value)}
-            placeholder="说明完成情况、交付物位置与验收方式"
+            placeholder={deliveryMode === 'append'
+              ? '补充新的进展、交付物位置或验收说明'
+              : '说明完成情况、交付物位置与验收方式'}
           />
           <label className="hall-action-label">交付附件（可选）</label>
           <AttachmentPicker

@@ -33,6 +33,17 @@ public record CreateRequirementRequest(
         @Size(max = 4000, message = "验收标准不超过 4000 字")
         String acceptanceCriteria,
 
+        /** 上级任务 ID（可选），用于建立主子任务层级。 */
+        Long parentRequirementId,
+
         @Size(max = 10, message = "单次最多上传 10 个附件")
         List<Long> attachmentIds) {
+
+    /** 兼容未指定上级任务的旧调用。 */
+    public CreateRequirementRequest(Long projectId, String title, String description, RequirementType requirementType,
+                                    RequirementPriority priority, Long businessOwnerId, LocalDate dueDate,
+                                    String acceptanceCriteria, List<Long> attachmentIds) {
+        this(projectId, title, description, requirementType, priority, businessOwnerId, dueDate, acceptanceCriteria,
+                null, attachmentIds);
+    }
 }

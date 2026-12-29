@@ -2,6 +2,8 @@ package com.enterprise.manager.modules.taskhall.controller;
 
 import com.enterprise.manager.common.api.ApiResponse;
 import com.enterprise.manager.modules.taskhall.dto.TaskHallApproveRequest;
+import com.enterprise.manager.modules.taskhall.dto.TaskHallCommentRequest;
+import com.enterprise.manager.modules.taskhall.dto.TaskHallCommentStatusRequest;
 import com.enterprise.manager.modules.taskhall.dto.TaskHallCreateRequest;
 import com.enterprise.manager.modules.taskhall.dto.TaskHallOverviewResponse;
 import com.enterprise.manager.modules.taskhall.dto.TaskHallRejectRequest;
@@ -53,6 +55,25 @@ public class TaskHallController {
     public ApiResponse<TaskHallTaskResponse> submit(@PathVariable("id") Long id,
                                                     @Valid @RequestBody TaskHallSubmitRequest request) {
         return ApiResponse.ok(taskHallService.submit(id, request, currentUserProvider.require()));
+    }
+
+    @PostMapping("/tasks/{id}/append")
+    public ApiResponse<TaskHallTaskResponse> appendDelivery(@PathVariable("id") Long id,
+                                                            @Valid @RequestBody TaskHallSubmitRequest request) {
+        return ApiResponse.ok(taskHallService.appendDelivery(id, request, currentUserProvider.require()));
+    }
+
+    @PostMapping("/tasks/{id}/comments")
+    public ApiResponse<TaskHallTaskResponse> addComment(@PathVariable("id") Long id,
+                                                        @Valid @RequestBody TaskHallCommentRequest request) {
+        return ApiResponse.ok(taskHallService.addComment(id, request, currentUserProvider.require()));
+    }
+
+    @PostMapping("/tasks/{id}/comments/status")
+    public ApiResponse<TaskHallTaskResponse> setCommentsClosed(
+            @PathVariable("id") Long id,
+            @Valid @RequestBody TaskHallCommentStatusRequest request) {
+        return ApiResponse.ok(taskHallService.setCommentsClosed(id, request, currentUserProvider.require()));
     }
 
     @PostMapping("/tasks/{id}/approve")

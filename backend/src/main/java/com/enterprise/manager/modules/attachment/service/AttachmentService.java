@@ -109,26 +109,67 @@ public class AttachmentService implements AttachmentApi {
     @Override
     @Transactional
     public void bindToProject(List<Long> attachmentIds, Long projectId, Long actorEmployeeId) {
-        bind(attachmentIds, AttachmentScope.PROJECT, null, null, projectId, null, actorEmployeeId);
+        bind(attachmentIds, AttachmentScope.PROJECT, null, null, projectId, null, null, actorEmployeeId);
     }
 
     @Override
     @Transactional
     public void bindToRequirement(List<Long> attachmentIds, Long requirementId, Long projectId, Long actorEmployeeId) {
-        bind(attachmentIds, AttachmentScope.REQUIREMENT, requirementId, null, projectId, null, actorEmployeeId);
+        bind(attachmentIds, AttachmentScope.REQUIREMENT, requirementId, null, projectId, null, null, actorEmployeeId);
     }
 
     @Override
     @Transactional
     public void bindToAcceptance(List<Long> attachmentIds, Long requirementId, Long acceptanceRecordId,
                                  Long projectId, Long actorEmployeeId) {
-        bind(attachmentIds, AttachmentScope.ACCEPTANCE, requirementId, acceptanceRecordId, projectId, null, actorEmployeeId);
+        bind(attachmentIds, AttachmentScope.ACCEPTANCE, requirementId, acceptanceRecordId, projectId, null, null,
+                actorEmployeeId);
     }
 
     @Override
     @Transactional
     public void bindToTaskHall(List<Long> attachmentIds, Long taskHallTaskId, Long actorEmployeeId) {
-        bind(attachmentIds, AttachmentScope.TASK_HALL, null, null, null, taskHallTaskId, actorEmployeeId);
+        bind(attachmentIds, AttachmentScope.TASK_HALL, null, null, null, taskHallTaskId, null, actorEmployeeId);
+    }
+
+    @Override
+    @Transactional
+    public void bindToTaskHallComment(List<Long> attachmentIds, Long taskHallCommentId, Long actorEmployeeId) {
+        bind(attachmentIds, AttachmentScope.TASK_HALL_COMMENT, null, null, null, null, taskHallCommentId,
+                actorEmployeeId);
+    }
+
+    @Override
+    @Transactional
+    public void bindToRequirementDelivery(List<Long> attachmentIds, Long requirementId, Long projectId,
+                                          Long actorEmployeeId) {
+        bind(attachmentIds, AttachmentScope.REQUIREMENT_DELIVERY, requirementId, null, projectId, null, null,
+                actorEmployeeId);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<AttachmentResponse> listForRequirementDelivery(Long requirementId) {
+        return attachmentRepository.findByRequirementIdAndScopeOrderByCreatedAtAscIdAsc(requirementId,
+                        AttachmentScope.REQUIREMENT_DELIVERY)
+                .stream()
+                .map(this::toResponse)
+                .toList();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Map<Long, List<AttachmentResponse>> listForTaskHallComments(Collection<Long> taskHallCommentIds) {
+        if (taskHallCommentIds == null || taskHallCommentIds.isEmpty()) {
+            return Map.of();
+        }
+        Map<Long, List<AttachmentResponse>> grouped = new HashMap<>();
+        for (Attachment attachment : attachmentRepository
+                .findByTaskHallCommentIdInOrderByCreatedAtAscIdAsc(taskHallCommentIds)) {
+            grouped.computeIfAbsent(attachment.getTaskHallCommentId(), key -> new ArrayList<>())
+                    .add(toResponse(attachment));
+        }
+        return grouped;
     }
 
     @Override
@@ -180,8 +221,8 @@ public class AttachmentService implements AttachmentApi {
         Attachment attachment = attachmentRepository.findById(attachmentId)
                 .orElseThrow(() -> new NotFoundException("附件不存在"));
         boolean readable;
-        if (attachment.getTaskHallTaskId() != null) {
-            // 任务大厅的交付附件对全体登录员工可见，均可预览与下载
+        if (attachment.getTaskHallTaskId() != null || attachment.getTaskHallCommentId() != null) {
+            // 任务大厅的交付附件与评论附件对全体登录员工可见，均可预览与下载
             readable = true;
         } else if (attachment.getProjectId() == null) {
             readable = actor.employeeId().equals(attachment.getUploaderId());
@@ -206,7 +247,7 @@ public class AttachmentService implements AttachmentApi {
     }
 
     private void bind(List<Long> attachmentIds, AttachmentScope scope, Long requirementId, Long acceptanceRecordId,
-                      Long projectId, Long taskHallTaskId, Long actorEmployeeId) {
+                      Long projectId, Long taskHallTaskId, Long taskHallCommentId, Long actorEmployeeId) {
         if (attachmentIds == null || attachmentIds.isEmpty()) {
             return;
         }
@@ -229,7 +270,8 @@ public class AttachmentService implements AttachmentApi {
                 throw new BadRequestException("附件用途不匹配，请重新上传");
             }
             if (attachment.getRequirementId() != null || attachment.getAcceptanceRecordId() != null
-                    || attachment.getProjectId() != null || attachment.getTaskHallTaskId() != null) {
+                    || attachment.getProjectId() != null || attachment.getTaskHallTaskId() != null
+                    || attachment.getTaskHallCommentId() != null) {
                 throw new ConflictException("附件已被使用，请重新上传");
             }
             if (!attachment.getUploaderId().equals(actorEmployeeId)) {
@@ -241,6 +283,10 @@ public class AttachmentService implements AttachmentApi {
                 attachment.bindToRequirement(requirementId, projectId);
             } else if (scope == AttachmentScope.ACCEPTANCE) {
                 attachment.bindToAcceptance(requirementId, acceptanceRecordId, projectId);
+            } else if (scope == AttachmentScope.REQUIREMENT_DELIVERY) {
+                attachment.bindToRequirement(requirementId, projectId);
+            } else if (scope == AttachmentScope.TASK_HALL_COMMENT) {
+                attachment.bindToTaskHallComment(taskHallCommentId);
             } else {
                 attachment.bindToTaskHall(taskHallTaskId);
             }

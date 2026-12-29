@@ -11,7 +11,7 @@ import TaskHallPage from './pages/TaskHallPage';
 import EmployeeWorkflowTopologyPage from './pages/EmployeeWorkflowTopologyPage';
 
 export default function App() {
-  const { loading, error, me, signedOut, devUsers, switchUser, refresh } = useAuth();
+  const { loading, error, me, signedOut, devUsers, loginAs, refresh } = useAuth();
 
   if (!me) {
     if (signedOut && !loading) {
@@ -37,7 +37,7 @@ export default function App() {
                     type="button"
                     className="login-user"
                     data-login-user={u.employeeNo}
-                    onClick={() => void switchUser(u.employeeNo)}
+                    onClick={() => void loginAs(u.employeeNo)}
                   >
                     <span className="login-av">{u.name.slice(0, 1)}</span>
                     <span className="login-info">

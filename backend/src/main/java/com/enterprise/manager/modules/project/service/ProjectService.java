@@ -17,8 +17,12 @@ import com.enterprise.manager.modules.project.dto.ProjectMemberResponse;
 import com.enterprise.manager.modules.project.dto.ProjectResponse;
 import com.enterprise.manager.modules.project.dto.UpdateProjectRequest;
 import com.enterprise.manager.modules.project.entity.Project;
+import com.enterprise.manager.modules.project.entity.ProjectGroup;
+import com.enterprise.manager.modules.project.entity.ProjectGroupMember;
 import com.enterprise.manager.modules.project.entity.ProjectMember;
 import com.enterprise.manager.modules.project.enums.ProjectRole;
+import com.enterprise.manager.modules.project.repository.ProjectGroupMemberRepository;
+import com.enterprise.manager.modules.project.repository.ProjectGroupRepository;
 import com.enterprise.manager.modules.project.repository.ProjectMemberRepository;
 import com.enterprise.manager.modules.project.repository.ProjectRepository;
 import com.enterprise.manager.security.CurrentUser;
@@ -39,6 +43,8 @@ public class ProjectService {
 
     private final ProjectRepository projectRepository;
     private final ProjectMemberRepository projectMemberRepository;
+    private final ProjectGroupRepository projectGroupRepository;
+    private final ProjectGroupMemberRepository projectGroupMemberRepository;
     private final ProjectAccessApi projectAccessApi;
     private final IdentityQueryApi identityQueryApi;
     private final AttachmentApi attachmentApi;
@@ -46,11 +52,15 @@ public class ProjectService {
     private final ApplicationEventPublisher eventPublisher;
 
     public ProjectService(ProjectRepository projectRepository, ProjectMemberRepository projectMemberRepository,
+                          ProjectGroupRepository projectGroupRepository,
+                          ProjectGroupMemberRepository projectGroupMemberRepository,
                           ProjectAccessApi projectAccessApi, IdentityQueryApi identityQueryApi,
                           AttachmentApi attachmentApi, AuditRecorder auditRecorder,
                           ApplicationEventPublisher eventPublisher) {
         this.projectRepository = projectRepository;
         this.projectMemberRepository = projectMemberRepository;
+        this.projectGroupRepository = projectGroupRepository;
+        this.projectGroupMemberRepository = projectGroupMemberRepository;
         this.projectAccessApi = projectAccessApi;
         this.identityQueryApi = identityQueryApi;
         this.attachmentApi = attachmentApi;
@@ -72,9 +82,16 @@ public class ProjectService {
         for (ProjectMember member : projectMemberRepository.findByEmployeeIdAndActiveTrueOrderByProjectIdAsc(actor.employeeId())) {
             myRoles.put(member.getProjectId(), member.getRole());
         }
+        Map<Long, String> groupNames = new HashMap<>();
+        for (ProjectGroup group : projectGroupRepository.findAll()) {
+            groupNames.put(group.getId(), group.getName());
+        }
         return projectRepository.findAllById(visibleIds).stream()
                 .sorted(Comparator.comparing(Project::getId))
-                .map(p -> new ProjectResponse(p.getId(), p.getCode(), p.getName(), p.getDescription(), p.getStatus(),
+                .map(p -> new ProjectResponse(p.getId(), p.getCode(), p.getName(), p.getDescription(),
+                        p.getProjectGroupId(),
+                        p.getProjectGroupId() == null ? null : groupNames.get(p.getProjectGroupId()),
+                        p.getStatus(),
                         myRoles.get(p.getId()), memberCounts.getOrDefault(p.getId(), 0L), p.getCreatedAt(), p.getUpdatedAt()))
                 .toList();
     }
@@ -95,7 +112,10 @@ public class ProjectService {
                 .toList();
         boolean canManageMembers = myRole == ProjectRole.PROJECT_ADMIN || myRole == ProjectRole.PROJECT_MANAGER;
         boolean canEditProject = myRole == ProjectRole.PROJECT_ADMIN || actor.isGovernanceAdmin();
+        String groupName = project.getProjectGroupId() == null ? null : projectGroupRepository
+                .findById(project.getProjectGroupId()).map(ProjectGroup::getName).orElse(null);
         return new ProjectDetailResponse(project.getId(), project.getCode(), project.getName(), project.getDescription(),
+                project.getProjectGroupId(), groupName,
                 project.getStatus(), myRole, canManageMembers, canEditProject,
                 attachmentApi.listForProject(projectId), members,
                 project.getCreatedAt(), project.getUpdatedAt());
@@ -115,6 +135,12 @@ public class ProjectService {
                 .filter(EmployeeRef::active)
                 .orElseThrow(() -> new BadRequestException("初始项目管理员不存在或已停用"));
         Project project = projectRepository.save(new Project(code, request.name().trim(), trimToNull(request.description())));
+        project.setProjectGroupId(validateProjectGroup(request.projectGroupId()));
+        project = projectRepository.save(project);
+        if (project.getProjectGroupId() != null
+                && projectGroupMemberRepository.findByGroupIdAndEmployeeId(project.getProjectGroupId(), admin.id()).isEmpty()) {
+            projectGroupMemberRepository.save(new ProjectGroupMember(project.getProjectGroupId(), admin.id()));
+        }
         ProjectMember member = projectMemberRepository.save(
                 new ProjectMember(project.getId(), admin.id(), ProjectRole.PROJECT_ADMIN));
         attachmentApi.bindToProject(request.attachmentIds(), project.getId(), actor.employeeId());
@@ -150,6 +176,7 @@ public class ProjectService {
         String before = projectSnapshot(project);
         project.setName(request.name().trim());
         project.setDescription(trimToNull(request.description()));
+        project.setProjectGroupId(validateProjectGroup(request.projectGroupId()));
         attachmentApi.bindToProject(request.attachmentIds(), projectId, actor.employeeId());
         auditRecorder.record(AuditEntry.builder()
                 .actor(actor)
@@ -163,8 +190,17 @@ public class ProjectService {
         return get(projectId, actor);
     }
 
-    static ProjectMemberResponse toMemberResponse(ProjectMember member, EmployeeRef employee) {
-        return new ProjectMemberResponse(
+    private Long validateProjectGroup(Long projectGroupId) {
+        if (projectGroupId == null) {
+            return null;
+        }
+        if (!projectGroupRepository.existsById(projectGroupId)) {
+            throw new BadRequestException("所选项目组不存在");
+        }
+        return projectGroupId;
+    }
+
+    static ProjectMemberResponse toMemberResponse(ProjectMember member, EmployeeRef employee) {        return new ProjectMemberResponse(
                 member.getId(),
                 member.getEmployeeId(),
                 employee == null ? null : employee.employeeNo(),

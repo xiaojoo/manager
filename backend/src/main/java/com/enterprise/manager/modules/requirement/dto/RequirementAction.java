@@ -19,6 +19,8 @@ public enum RequirementAction {
     SUBMIT_ACCEPTANCE,
     ACCEPT_PASS,
     ACCEPT_REWORK,
+    CONFIRM_AI_COMPLETE,
+    CLOSE_MANUALLY,
     REOPEN,
     CANCEL,
     TRANSFER,

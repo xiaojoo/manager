@@ -68,6 +68,38 @@ public class Requirement extends BaseEntity {
     @Column(name = "duplicate_of_id")
     private Long duplicateOfId;
 
+    /** 上级任务（主子任务层级）；为空表示顶层任务。 */
+    @Column(name = "parent_id")
+    private Long parentId;
+
+    /** 领取时勾选：AI 评估完成后发消息给开发者确认关闭。 */
+    @Column(name = "auto_close_on_ai_complete", nullable = false)
+    private boolean autoCloseOnAiComplete;
+
+    @Column(name = "ai_completion_percent")
+    private Integer aiCompletionPercent;
+
+    @Column(name = "ai_evaluation_status", length = 24)
+    private String aiEvaluationStatus;
+
+    @Column(name = "ai_evaluation_summary", length = 2000)
+    private String aiEvaluationSummary;
+
+    @Column(name = "ai_evaluated_at")
+    private Instant aiEvaluatedAt;
+
+    @Column(name = "ai_confirm_pending", nullable = false)
+    private boolean aiConfirmPending;
+
+    @Column(name = "ai_confirmed_at")
+    private Instant aiConfirmedAt;
+
+    @Column(name = "material_note", length = 2000)
+    private String materialNote;
+
+    @Column(name = "materials_submitted_at")
+    private Instant materialsSubmittedAt;
+
     @Column(name = "created_by", nullable = false)
     private Long createdBy;
 
@@ -225,5 +257,85 @@ public class Requirement extends BaseEntity {
 
     public void setCompletedAt(Instant completedAt) {
         this.completedAt = completedAt;
+    }
+
+    public Long getParentId() {
+        return parentId;
+    }
+
+    public void setParentId(Long parentId) {
+        this.parentId = parentId;
+    }
+
+    public boolean isAutoCloseOnAiComplete() {
+        return autoCloseOnAiComplete;
+    }
+
+    public void setAutoCloseOnAiComplete(boolean autoCloseOnAiComplete) {
+        this.autoCloseOnAiComplete = autoCloseOnAiComplete;
+    }
+
+    public Integer getAiCompletionPercent() {
+        return aiCompletionPercent;
+    }
+
+    public void setAiCompletionPercent(Integer aiCompletionPercent) {
+        this.aiCompletionPercent = aiCompletionPercent;
+    }
+
+    public String getAiEvaluationStatus() {
+        return aiEvaluationStatus;
+    }
+
+    public void setAiEvaluationStatus(String aiEvaluationStatus) {
+        this.aiEvaluationStatus = aiEvaluationStatus;
+    }
+
+    public String getAiEvaluationSummary() {
+        return aiEvaluationSummary;
+    }
+
+    public void setAiEvaluationSummary(String aiEvaluationSummary) {
+        this.aiEvaluationSummary = aiEvaluationSummary;
+    }
+
+    public Instant getAiEvaluatedAt() {
+        return aiEvaluatedAt;
+    }
+
+    public void setAiEvaluatedAt(Instant aiEvaluatedAt) {
+        this.aiEvaluatedAt = aiEvaluatedAt;
+    }
+
+    public boolean isAiConfirmPending() {
+        return aiConfirmPending;
+    }
+
+    public void setAiConfirmPending(boolean aiConfirmPending) {
+        this.aiConfirmPending = aiConfirmPending;
+    }
+
+    public Instant getAiConfirmedAt() {
+        return aiConfirmedAt;
+    }
+
+    public void setAiConfirmedAt(Instant aiConfirmedAt) {
+        this.aiConfirmedAt = aiConfirmedAt;
+    }
+
+    public String getMaterialNote() {
+        return materialNote;
+    }
+
+    public void setMaterialNote(String materialNote) {
+        this.materialNote = materialNote;
+    }
+
+    public Instant getMaterialsSubmittedAt() {
+        return materialsSubmittedAt;
+    }
+
+    public void setMaterialsSubmittedAt(Instant materialsSubmittedAt) {
+        this.materialsSubmittedAt = materialsSubmittedAt;
     }
 }

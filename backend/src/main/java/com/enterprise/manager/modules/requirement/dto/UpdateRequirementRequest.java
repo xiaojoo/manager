@@ -27,5 +27,7 @@ public record UpdateRequirementRequest(
         LocalDate dueDate,
 
         @Size(max = 4000, message = "验收标准不超过 4000 字")
-        String acceptanceCriteria) {
+        String acceptanceCriteria,
+
+        Long parentRequirementId) {
 }

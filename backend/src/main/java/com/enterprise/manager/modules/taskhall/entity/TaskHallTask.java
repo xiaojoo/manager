@@ -70,11 +70,14 @@ public class TaskHallTask extends BaseEntity {
     @Column(name = "completed_at")
     private Instant completedAt;
 
-    @Column(name = "submission_note", length = 2000)
+    @Column(name = "submission_note", length = 10000)
     private String submissionNote;
 
     @Column(name = "submitted_at")
     private Instant submittedAt;
+
+    @Column(name = "comments_closed", nullable = false)
+    private boolean commentsClosed;
 
     @Column(name = "review_note", length = 1000)
     private String reviewNote;
@@ -208,10 +211,22 @@ public class TaskHallTask extends BaseEntity {
         return closedAt;
     }
 
+    public boolean isCommentsClosed() {
+        return commentsClosed;
+    }
+
+    public void setCommentsClosed(boolean commentsClosed) {
+        this.commentsClosed = commentsClosed;
+    }
+
     public void submitDelivery(String note, Instant now) {
         this.submissionNote = note;
         this.submittedAt = now;
         this.status = TaskStatus.SUBMITTED;
+    }
+
+    public void appendDelivery(String note) {
+        this.submissionNote = note;
     }
 
     public void approveDelivery(int score, String note, Instant now) {

@@ -12,6 +12,8 @@ public record ProjectDetailResponse(
         String code,
         String name,
         String description,
+        Long projectGroupId,
+        String projectGroupName,
         ProjectStatus status,
         ProjectRole myRole,
         boolean canManageMembers,

@@ -36,6 +36,8 @@ export type RequirementAction =
   | 'SUBMIT_ACCEPTANCE'
   | 'ACCEPT_PASS'
   | 'ACCEPT_REWORK'
+  | 'CONFIRM_AI_COMPLETE'
+  | 'CLOSE_MANUALLY'
   | 'REOPEN'
   | 'CANCEL'
   | 'TRANSFER'
@@ -119,6 +121,8 @@ export interface ProjectResponse {
   code: string;
   name: string;
   description: string | null;
+  projectGroupId: number | null;
+  projectGroupName: string | null;
   status: ProjectStatus;
   myRole: ProjectRole | null;
   memberCount: number;
@@ -143,6 +147,8 @@ export interface ProjectDetailResponse {
   code: string;
   name: string;
   description: string | null;
+  projectGroupId: number | null;
+  projectGroupName: string | null;
   status: ProjectStatus;
   myRole: ProjectRole | null;
   canManageMembers: boolean;
@@ -153,11 +159,28 @@ export interface ProjectDetailResponse {
   updatedAt: string;
 }
 
+export interface ProjectGroupMemberResponse {
+  employeeId: number;
+  employeeNo: string | null;
+  name: string;
+  title: string | null;
+}
+
+export interface ProjectGroupResponse {
+  id: number;
+  name: string;
+  parentId: number | null;
+  memberCount: number;
+  members: ProjectGroupMemberResponse[];
+  createdAt: string;
+}
+
 export interface RequirementSummaryResponse {
   id: number;
   projectId: number;
   projectCode: string | null;
   projectName: string | null;
+  projectGroupName: string | null;
   title: string;
   requirementType: RequirementType;
   priority: RequirementPriority;
@@ -178,7 +201,7 @@ export interface RequirementSummaryResponse {
   completedAt: string | null;
 }
 
-export type AttachmentScope = 'PROJECT' | 'REQUIREMENT' | 'ACCEPTANCE' | 'TASK_HALL';
+export type AttachmentScope = 'PROJECT' | 'REQUIREMENT' | 'REQUIREMENT_DELIVERY' | 'ACCEPTANCE' | 'TASK_HALL' | 'TASK_HALL_COMMENT';
 export type AttachmentKind = 'IMAGE' | 'DOCUMENT';
 
 export interface AttachmentResponse {
@@ -203,6 +226,20 @@ export interface RequirementDetailResponse extends RequirementSummaryResponse {
   createdByName: string | null;
   viewerActions: RequirementAction[];
   attachments: AttachmentResponse[];
+  parentRequirementId: number | null;
+  parentRequirementTitle: string | null;
+  childRequirementCount: number;
+  completedChildRequirementCount: number;
+  autoCloseOnAiComplete: boolean;
+  aiCompletionPercent: number | null;
+  aiEvaluationStatus: string | null;
+  aiEvaluationSummary: string | null;
+  aiEvaluatedAt: string | null;
+  aiConfirmPending: boolean;
+  aiConfirmedAt: string | null;
+  materialNote: string | null;
+  materialsSubmittedAt: string | null;
+  deliveryAttachments: AttachmentResponse[];
 }
 
 export interface RequirementCommentResponse {
@@ -381,6 +418,7 @@ export interface EmployeeWorkflowTopologyResponse {
     title: string | null;
     department: string | null;
     status: EmployeeStatus;
+    platformRoles?: string[];
   };
   tasks: WorkflowTaskNode[];
   hrEvents: HrWorkflowEventNode[];
@@ -484,12 +522,28 @@ export type TaskHallCategory = 'ENGINEERING' | 'TESTING' | 'OPERATIONS' | 'DATA'
 
 export interface TaskHallEventResponse {
   id: number;
-  type: 'PUBLISH' | 'CLAIM' | 'SUBMIT' | 'APPROVE' | 'REJECT' | 'CLOSE';
+  type: 'PUBLISH' | 'CLAIM' | 'SUBMIT' | 'APPEND' | 'APPROVE' | 'REJECT' | 'CLOSE' | 'COMMENT_CLOSED' | 'COMMENT_OPENED';
   typeLabel: string;
   actorId: number | null;
   actorName: string;
   content: string;
   createdAt: string;
+}
+
+export interface TaskHallCommentResponse {
+  id: number;
+  authorId: number | null;
+  authorName: string;
+  content: string;
+  rating: number | null;
+  attachments: AttachmentResponse[];
+  createdAt: string;
+}
+
+export interface TaskHallCommentPayload {
+  content: string;
+  rating?: number | null;
+  attachmentIds?: number[];
 }
 
 export interface TaskHallSubmitPayload {
@@ -548,8 +602,11 @@ export interface TaskHallTaskResponse {
   reviewScore: number | null;
   reviewedAt: string | null;
   closedAt: string | null;
+  commentsClosed: boolean;
+  canManageComments: boolean;
   attachments: AttachmentResponse[];
   events: TaskHallEventResponse[];
+  comments: TaskHallCommentResponse[];
 }
 
 export interface TaskHallRankingResponse {

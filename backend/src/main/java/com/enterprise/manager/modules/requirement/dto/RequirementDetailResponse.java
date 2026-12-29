@@ -41,5 +41,19 @@ public record RequirementDetailResponse(
         Instant startedAt,
         Instant completedAt,
         List<RequirementAction> viewerActions,
-        List<AttachmentResponse> attachments) {
+        List<AttachmentResponse> attachments,
+        Long parentRequirementId,
+        String parentRequirementTitle,
+        int childRequirementCount,
+        int completedChildRequirementCount,
+        boolean autoCloseOnAiComplete,
+        Integer aiCompletionPercent,
+        String aiEvaluationStatus,
+        String aiEvaluationSummary,
+        Instant aiEvaluatedAt,
+        boolean aiConfirmPending,
+        Instant aiConfirmedAt,
+        String materialNote,
+        Instant materialsSubmittedAt,
+        List<AttachmentResponse> deliveryAttachments) {
 }

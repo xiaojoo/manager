@@ -5,8 +5,12 @@ import com.enterprise.manager.common.exception.NotFoundException;
 import com.enterprise.manager.modules.project.api.ProjectAccessApi;
 import com.enterprise.manager.modules.project.api.ProjectRef;
 import com.enterprise.manager.modules.project.entity.Project;
+import com.enterprise.manager.modules.project.entity.ProjectGroup;
+import com.enterprise.manager.modules.project.entity.ProjectGroupMember;
 import com.enterprise.manager.modules.project.entity.ProjectMember;
 import com.enterprise.manager.modules.project.enums.ProjectRole;
+import com.enterprise.manager.modules.project.repository.ProjectGroupMemberRepository;
+import com.enterprise.manager.modules.project.repository.ProjectGroupRepository;
 import com.enterprise.manager.modules.project.repository.ProjectMemberRepository;
 import com.enterprise.manager.modules.project.repository.ProjectRepository;
 import com.enterprise.manager.security.PlatformRole;
@@ -30,10 +34,16 @@ public class ProjectAccessService implements ProjectAccessApi {
 
     private final ProjectRepository projectRepository;
     private final ProjectMemberRepository projectMemberRepository;
+    private final ProjectGroupRepository projectGroupRepository;
+    private final ProjectGroupMemberRepository projectGroupMemberRepository;
 
-    public ProjectAccessService(ProjectRepository projectRepository, ProjectMemberRepository projectMemberRepository) {
+    public ProjectAccessService(ProjectRepository projectRepository, ProjectMemberRepository projectMemberRepository,
+                                ProjectGroupRepository projectGroupRepository,
+                                ProjectGroupMemberRepository projectGroupMemberRepository) {
         this.projectRepository = projectRepository;
         this.projectMemberRepository = projectMemberRepository;
+        this.projectGroupRepository = projectGroupRepository;
+        this.projectGroupMemberRepository = projectGroupMemberRepository;
     }
 
     @Override
@@ -88,22 +98,38 @@ public class ProjectAccessService implements ProjectAccessApi {
 
     @Override
     public boolean canReadProject(Long projectId, Long employeeId, Collection<PlatformRole> platformRoles) {
-        if (projectId == null || !projectRepository.existsById(projectId)) {
+        Project project = projectId == null ? null : projectRepository.findById(projectId).orElse(null);
+        if (project == null) {
             return false;
         }
         if (isGovernanceAdmin(platformRoles)) {
             return true;
+        }
+        if (project.getProjectGroupId() != null) {
+            return projectGroupMemberRepository
+                    .findByGroupIdAndEmployeeId(project.getProjectGroupId(), employeeId).isPresent();
         }
         return isActiveMember(projectId, employeeId);
     }
 
     @Override
     public Set<Long> findVisibleProjectIds(Long employeeId, Collection<PlatformRole> platformRoles) {
+        List<Project> allProjects = projectRepository.findAll();
         if (isGovernanceAdmin(platformRoles)) {
-            return projectRepository.findAll().stream().map(Project::getId).collect(Collectors.toCollection(HashSet::new));
+            return allProjects.stream().map(Project::getId).collect(Collectors.toCollection(HashSet::new));
         }
-        return projectMemberRepository.findByEmployeeIdAndActiveTrueOrderByProjectIdAsc(employeeId).stream()
+        Set<Long> memberProjectIds = projectMemberRepository
+                .findByEmployeeIdAndActiveTrueOrderByProjectIdAsc(employeeId).stream()
                 .map(ProjectMember::getProjectId)
+                .collect(Collectors.toSet());
+        Set<Long> memberGroupIds = projectGroupMemberRepository.findByEmployeeId(employeeId).stream()
+                .map(ProjectGroupMember::getGroupId)
+                .collect(Collectors.toSet());
+        return allProjects.stream()
+                .filter(p -> p.getProjectGroupId() != null
+                        ? memberGroupIds.contains(p.getProjectGroupId())
+                        : memberProjectIds.contains(p.getId()))
+                .map(Project::getId)
                 .collect(Collectors.toCollection(HashSet::new));
     }
 
@@ -141,6 +167,9 @@ public class ProjectAccessService implements ProjectAccessApi {
     }
 
     private ProjectRef toRef(Project p) {
-        return new ProjectRef(p.getId(), p.getCode(), p.getName(), p.getStatus());
+        String groupName = p.getProjectGroupId() == null ? null : projectGroupRepository.findById(p.getProjectGroupId())
+                .map(ProjectGroup::getName)
+                .orElse(null);
+        return new ProjectRef(p.getId(), p.getCode(), p.getName(), p.getStatus(), groupName);
     }
 }

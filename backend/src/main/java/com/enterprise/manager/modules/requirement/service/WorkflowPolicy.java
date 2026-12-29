@@ -111,6 +111,13 @@ public final class WorkflowPolicy {
             actions.add(RequirementAction.UPDATE_PROGRESS);
             actions.add(RequirementAction.SUBMIT_ACCEPTANCE);
         }
+        if (st == RequirementStatus.IN_REVIEW && assignee && r.isAiConfirmPending()) {
+            actions.add(RequirementAction.CONFIRM_AI_COMPLETE);
+        }
+        if ((st == RequirementStatus.IN_PROGRESS || st == RequirementStatus.REWORK || st == RequirementStatus.IN_REVIEW)
+                && assignee) {
+            actions.add(RequirementAction.CLOSE_MANUALLY);
+        }
         if (st == RequirementStatus.IN_REVIEW && (projectRole == ProjectRole.ACCEPTOR || lead)) {
             actions.add(RequirementAction.ACCEPT_PASS);
             actions.add(RequirementAction.ACCEPT_REWORK);

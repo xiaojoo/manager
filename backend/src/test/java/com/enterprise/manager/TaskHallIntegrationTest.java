@@ -265,4 +265,106 @@ class TaskHallIntegrationTest {
             throw new AssertionError("测试员工数据异常");
         }
     }
+
+    @Test
+    void deliveryCanBeAppendedBeforeCloseAndCommentsCanBeClosed() throws Exception {
+        Department dept = departmentRepository.save(new Department("HALLCMD", "任务大厅追加评论测试部", null));
+        Employee issuer = employeeRepository.save(new Employee("HALLCM1", "发榜己", "hallcm1@example.com", "工程师", dept.getId()));
+        Employee claimer = employeeRepository.save(new Employee("HALLCM2", "接榜己", "hallcm2@example.com", "工程师", dept.getId()));
+        Employee observer = employeeRepository.save(new Employee("HALLCM3", "旁听己", "hallcm3@example.com", "工程师", dept.getId()));
+
+        String payload = """
+                {
+                  "title": "追加交付与评论测试悬赏",
+                  "summary": "验证结榜前可追加交付，且评论可由发榜人关闭",
+                  "description": "覆盖追加交付与评论开关。",
+                  "requirements": "提交交付后可追加\\n评论可关闭",
+                  "category": "TESTING",
+                  "rarity": "XUAN",
+                  "rewardPoints": 220,
+                  "deadline": "%s"
+                }
+                """.formatted(LocalDate.now().plusDays(5));
+        String createdBody = mockMvc.perform(post("/api/task-hall").header("X-Dev-User", "HALLCM1")
+                        .contentType(MediaType.APPLICATION_JSON).content(payload))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        Long taskId = ((Number) JsonPath.read(createdBody, "$.data.id")).longValue();
+
+        mockMvc.perform(post("/api/task-hall/tasks/" + taskId + "/claim").header("X-Dev-User", "HALLCM2"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("CLAIMED"));
+
+        mockMvc.perform(post("/api/task-hall/tasks/" + taskId + "/submit").header("X-Dev-User", "HALLCM2")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"note\":\"初版交付\",\"attachmentIds\":[]}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("SUBMITTED"));
+
+        // 接榜人在结榜前可继续追加；其他人不能追加
+        mockMvc.perform(post("/api/task-hall/tasks/" + taskId + "/append").header("X-Dev-User", "HALLCM3")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"note\":\"越权追加\",\"attachmentIds\":[]}"))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(post("/api/task-hall/tasks/" + taskId + "/append").header("X-Dev-User", "HALLCM2")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"note\":\"补充验收说明\",\"attachmentIds\":[]}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("SUBMITTED"))
+                .andExpect(jsonPath("$.data.submissionNote").value("初版交付\n\n【追加】补充验收说明"))
+                .andExpect(jsonPath("$.data.events[3].type").value("APPEND"));
+
+        // 任何员工均可评论
+        mockMvc.perform(post("/api/task-hall/tasks/" + taskId + "/comments").header("X-Dev-User", "HALLCM3")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"content\":\"围观支持一下\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.comments.length()").value(1))
+                .andExpect(jsonPath("$.data.comments[0].authorName").value("旁听己"))
+                .andExpect(jsonPath("$.data.comments[0].content").value("围观支持一下"))
+                .andExpect(jsonPath("$.data.commentsClosed").value(false));
+
+        // 普通员工不能关闭评论；发榜人可关闭与重新开启
+        mockMvc.perform(post("/api/task-hall/tasks/" + taskId + "/comments/status").header("X-Dev-User", "HALLCM3")
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"closed\":true}"))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(post("/api/task-hall/tasks/" + taskId + "/comments/status").header("X-Dev-User", "HALLCM1")
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"closed\":true}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.commentsClosed").value(true))
+                .andExpect(jsonPath("$.data.canManageComments").value(true));
+        mockMvc.perform(post("/api/task-hall/tasks/" + taskId + "/comments").header("X-Dev-User", "HALLCM3")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"content\":\"关闭后追加评论\"}"))
+                .andExpect(status().isConflict());
+        mockMvc.perform(post("/api/task-hall/tasks/" + taskId + "/comments/status").header("X-Dev-User", "HALLCM1")
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"closed\":false}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.commentsClosed").value(false));
+        mockMvc.perform(post("/api/task-hall/tasks/" + taskId + "/comments").header("X-Dev-User", "HALLCM3")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"content\":\"重新开启后再评论\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.comments.length()").value(2));
+
+        // 审批通过后、关闭前仍可追加；关闭后不可再追加
+        mockMvc.perform(post("/api/task-hall/tasks/" + taskId + "/approve").header("X-Dev-User", "HALLCM1")
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"score\":95,\"note\":\"通过\"}"))
+                .andExpect(status().isOk());
+        mockMvc.perform(post("/api/task-hall/tasks/" + taskId + "/append").header("X-Dev-User", "HALLCM2")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"note\":\"审批后补充\",\"attachmentIds\":[]}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("APPROVED"));
+        mockMvc.perform(post("/api/task-hall/tasks/" + taskId + "/close").header("X-Dev-User", "HALLCM1"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("DONE"));
+        mockMvc.perform(post("/api/task-hall/tasks/" + taskId + "/append").header("X-Dev-User", "HALLCM2")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"note\":\"结榜后追加\",\"attachmentIds\":[]}"))
+                .andExpect(status().isConflict());
+        if (issuer.getId().equals(claimer.getId()) || observer.getId().equals(issuer.getId())) {
+            throw new AssertionError("测试员工数据异常");
+        }
+    }
 }

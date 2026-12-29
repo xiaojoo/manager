@@ -2,41 +2,48 @@ import { useCallback, useEffect, useState } from 'react';
 import { App, Badge, Button, Empty, Popover, Spin } from 'antd';
 import { BellOutlined } from '@ant-design/icons';
 import { useNavigate } from 'react-router-dom';
-import { notificationApi } from '../api/endpoints';
+import { authApi, notificationApi } from '../api/endpoints';
 import { describeError } from '../api/http';
-import type { NotificationResponse } from '../api/types';
+import type { AuthMeResponse, NotificationResponse } from '../api/types';
 import { useAuth } from '../auth/AuthContext';
 import { formatDateTime } from '../ui/meta';
 
 export default function NotificationBell() {
   const { message } = App.useApp();
   const navigate = useNavigate();
-  const { version, me } = useAuth();
+  const { version, loginEmployeeNo } = useAuth();
+  const notifyUser = loginEmployeeNo ?? undefined;
+  const [loginMe, setLoginMe] = useState<AuthMeResponse | null>(null);
   const [count, setCount] = useState(0);
   const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const [items, setItems] = useState<NotificationResponse[]>([]);
 
+  useEffect(() => {
+    if (!notifyUser) return;
+    authApi.me(notifyUser).then(setLoginMe).catch(() => setLoginMe(null));
+  }, [notifyUser]);
+
   const refreshCount = useCallback(async () => {
     try {
-      const result = await notificationApi.unreadCount();
+      const result = await notificationApi.unreadCount(notifyUser);
       setCount(result.count);
     } catch {
       // 忽略轮询失败，避免打断当前操作
     }
-  }, []);
+  }, [notifyUser]);
 
   const loadList = useCallback(async () => {
     setLoading(true);
     try {
-      const page = await notificationApi.list({ page: 0, size: 8 });
+      const page = await notificationApi.list({ page: 0, size: 8 }, notifyUser);
       setItems(page.items);
     } catch (err) {
       message.error(describeError(err));
     } finally {
       setLoading(false);
     }
-  }, [message]);
+  }, [message, notifyUser]);
 
   useEffect(() => {
     void refreshCount();
@@ -52,7 +59,7 @@ export default function NotificationBell() {
   const handleClick = async (item: NotificationResponse) => {
     try {
       if (!item.readAt) {
-        await notificationApi.markRead(item.id);
+        await notificationApi.markRead(item.id, notifyUser);
         void refreshCount();
       }
       setOpen(false);
@@ -69,7 +76,7 @@ export default function NotificationBell() {
 
   const handleReadAll = async () => {
     try {
-      await notificationApi.markAllRead();
+      await notificationApi.markAllRead(notifyUser);
       message.success('已将全部通知标为已读');
       void refreshCount();
       void loadList();
@@ -81,7 +88,10 @@ export default function NotificationBell() {
   const content = (
     <div className="notif-list">
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
-        <span style={{ fontWeight: 700 }}>{me?.name} 的通知</span>
+        <span style={{ fontWeight: 700 }}>
+          登录账号：{loginMe?.name ?? loginEmployeeNo ?? '—'}
+          {loginEmployeeNo ? `（${loginEmployeeNo}）` : ''} 的通知
+        </span>
         <Button type="link" size="small" onClick={handleReadAll} disabled={count === 0}>
           全部标为已读
         </Button>

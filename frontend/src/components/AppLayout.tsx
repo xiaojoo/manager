@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
-import { Avatar, Button, Layout, Menu, Select } from 'antd';
+import { Avatar, Button, Layout, Menu, Popover, Select } from 'antd';
 import {
   AuditOutlined,
   ApartmentOutlined,
   DashboardOutlined,
   InboxOutlined,
+  LogoutOutlined,
   MenuFoldOutlined,
   MenuUnfoldOutlined,
   MoonOutlined,
@@ -43,7 +44,8 @@ const PAGE_META: Record<string, { title: string; sub: string }> = {
 export default function AppLayout() {
   const navigate = useNavigate();
   const location = useLocation();
-  const { me, devUsers, switchUser, loading } = useAuth();
+  const { me, devUsers, switchUser, loading, viewEmployeeNo, logout } = useAuth();
+  const viewUser = devUsers.find((u) => u.employeeNo === viewEmployeeNo);
   const { theme, toggleTheme } = useTheme();
   const dark = theme === 'dark';
   const path = '/' + (location.pathname.split('/')[1] || 'overview');
@@ -92,6 +94,7 @@ export default function AppLayout() {
             aria-label={siderCollapsed ? '展开菜单' : '折叠菜单'}
             aria-expanded={!siderCollapsed}
             data-tip={siderCollapsed ? '展开菜单' : '折叠菜单'}
+            data-tip-placement="right"
           >
             {siderCollapsed ? <MenuUnfoldOutlined /> : <MenuFoldOutlined />}
           </button>
@@ -103,13 +106,64 @@ export default function AppLayout() {
           items={NAV_ITEMS}
           onClick={({ key }) => navigate(key)}
         />
-        {!siderCollapsed && (
+        {!siderCollapsed ? (
           <div className="sider-foot">
-            <div style={{ fontWeight: 600, color: 'var(--ink2)' }}>当前身份</div>
+            <div style={{ fontWeight: 600, color: 'var(--ink2)' }}>
+              登录账号：{me?.name ?? '—'}（{me?.employeeNo ?? '—'}）
+            </div>
             <div style={{ marginTop: 4 }}>
               <PlatformRoleTags roles={me?.platformRoles ?? []} />
             </div>
-            <div style={{ marginTop: 6 }}>开发模式 · X-Dev-User 模拟登录</div>
+            <Button
+              danger
+              size="small"
+              block
+              className="sider-logout-btn"
+              icon={<LogoutOutlined />}
+              onClick={() => logout()}
+            >
+              退出登录
+            </Button>
+          </div>
+        ) : (
+          <div className="sider-foot sider-foot-collapsed">
+            <Popover
+              placement="right"
+              trigger="hover"
+              mouseEnterDelay={0.08}
+              mouseLeaveDelay={0.15}
+              overlayClassName="sider-account-popover"
+              content={(
+                <div className="sider-account-pop">
+                  <div className="sap-head">
+                    <Avatar size={30} style={{ background: 'linear-gradient(135deg,#3c7bf2,#1d55c4)', fontSize: 12 }}>
+                      {me?.name?.slice(0, 1) ?? '?'}
+                    </Avatar>
+                    <div>
+                      <b>{me?.name ?? '—'}</b>
+                      <span>{me?.employeeNo ?? '—'}{me?.title ? ` · ${me.title}` : ''}</span>
+                    </div>
+                  </div>
+                  <div className="sap-row">
+                    <span>所属部门</span>
+                    <b>{me?.departmentName ?? '—'}</b>
+                  </div>
+                  <div className="sap-row">
+                    <span>平台权限</span>
+                    <div><PlatformRoleTags roles={me?.platformRoles ?? []} /></div>
+                  </div>
+                  <Button danger block size="small" icon={<LogoutOutlined />} onClick={() => logout()}>
+                    退出登录
+                  </Button>
+                </div>
+              )}
+            >
+              <button type="button" className="sider-avatar-btn" aria-label="账号信息">
+                <Avatar size={34} style={{ background: 'linear-gradient(135deg,#3c7bf2,#1d55c4)', fontSize: 13 }}>
+                  {me?.name?.slice(0, 1) ?? '?'}
+                </Avatar>
+              </button>
+            </Popover>
           </div>
         )}
       </Sider>
@@ -132,12 +186,12 @@ export default function AppLayout() {
             <NotificationBell />
             <div className="user-chip">
                 <Avatar size={28} style={{ background: 'linear-gradient(135deg,#3c7bf2,#1d55c4)', fontSize: 12 }}>
-                  {me?.name?.slice(0, 1) ?? '?'}
+                  {(viewUser?.name ?? me?.name)?.slice(0, 1) ?? '?'}
                 </Avatar>
                 <Select
                   variant="borderless"
                   style={{ width: 250 }}
-                  value={me?.employeeNo}
+                  value={viewEmployeeNo ?? me?.employeeNo}
                   loading={loading}
                   showSearch
                   optionFilterProp="label"

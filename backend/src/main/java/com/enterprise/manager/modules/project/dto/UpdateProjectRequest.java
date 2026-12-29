@@ -13,6 +13,8 @@ public record UpdateProjectRequest(
         @Size(max = 2000, message = "项目描述不超过 2000 字")
         String description,
 
+        Long projectGroupId,
+
         @Size(max = 10, message = "最多上传 10 个附件")
         List<Long> attachmentIds) {
 }

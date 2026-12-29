@@ -20,6 +20,7 @@ import type {
   PageResult,
   PlatformRole,
   ProjectDetailResponse,
+  ProjectGroupResponse,
   ProjectResponse,
   ProjectRole,
   ReleasePayload,
@@ -32,6 +33,7 @@ import type {
   RequirementSummaryResponse,
   RequirementType,
   TaskHallApprovePayload,
+  TaskHallCommentPayload,
   TaskHallCreatePayload,
   TaskHallOverviewResponse,
   TaskHallRejectPayload,
@@ -43,7 +45,7 @@ import type {
 
 export const authApi = {
   devUsers: () => http.get<DevUserOption[]>('/auth/dev-users'),
-  me: () => http.get<AuthMeResponse>('/auth/me'),
+  me: (devUser?: string) => http.get<AuthMeResponse>('/auth/me', undefined, devUser),
 };
 
 // ------------------------------------------------------------------ 组织与员工
@@ -79,6 +81,16 @@ export const identityApi = {
     http.put<DepartmentResponse>(`/departments/${id}`, payload),
   deactivateDepartment: (id: number) => http.post<DepartmentResponse>(`/departments/${id}/deactivate`),
 
+  projectGroups: () => http.get<ProjectGroupResponse[]>('/project-groups'),
+  createProjectGroup: (payload: { name: string; parentId?: number | null }) =>
+    http.post<ProjectGroupResponse>('/project-groups', payload),
+  updateProjectGroup: (id: number, payload: { name: string; parentId?: number | null }) =>
+    http.put<ProjectGroupResponse>(`/project-groups/${id}`, payload),
+  addProjectGroupMember: (id: number, employeeId: number) =>
+    http.post<ProjectGroupResponse>(`/project-groups/${id}/members`, { employeeId }),
+  removeProjectGroupMember: (id: number, employeeId: number) =>
+    http.delete<ProjectGroupResponse>(`/project-groups/${id}/members/${employeeId}`),
+
   employees: (query: EmployeeQuery) => http.get<PageResult<EmployeeResponse>>('/employees', { ...query }),
   employee: (id: number) => http.get<EmployeeResponse>(`/employees/${id}`),
   createEmployee: (payload: CreateEmployeePayload) => http.post<EmployeeResponse>('/employees', payload),
@@ -105,6 +117,7 @@ export interface CreateProjectPayload {
   code: string;
   name: string;
   description?: string;
+  projectGroupId?: number | null;
   initialAdminId: number;
   attachmentIds?: number[];
 }
@@ -113,7 +126,7 @@ export const projectApi = {
   list: () => http.get<ProjectResponse[]>('/projects'),
   get: (projectId: number) => http.get<ProjectDetailResponse>(`/projects/${projectId}`),
   create: (payload: CreateProjectPayload) => http.post<ProjectDetailResponse>('/projects', payload),
-  update: (projectId: number, payload: { name: string; description?: string; attachmentIds?: number[] }) =>
+  update: (projectId: number, payload: { name: string; description?: string; projectGroupId?: number | null; attachmentIds?: number[] }) =>
     http.put<ProjectDetailResponse>(`/projects/${projectId}`, payload),
   addMember: (projectId: number, payload: { employeeId: number; role: ProjectRole }) =>
     http.post(`/projects/${projectId}/members`, payload),
@@ -148,6 +161,7 @@ export interface RequirementFormPayload {
   businessOwnerId?: number | null;
   dueDate?: string | null;
   acceptanceCriteria?: string;
+  parentRequirementId?: number | null;
   attachmentIds?: number[];
 }
 
@@ -191,6 +205,14 @@ export const requirementApi = {
     http.post<RequirementDetailResponse>(`/requirements/${id}/transfer`, { assigneeId, reason }),
   logProgress: (id: number, hours: number, note?: string) =>
     http.post<RequirementDetailResponse>(`/requirements/${id}/progress`, { hours, note }),
+  claimRequirement: (id: number, autoCloseOnAiComplete: boolean) =>
+    http.post<RequirementDetailResponse>(`/requirements/${id}/claim`, { autoCloseOnAiComplete }),
+  submitAcceptance: (id: number, payload: { note?: string; attachmentIds?: number[] }) =>
+    http.post<RequirementDetailResponse>(`/requirements/${id}/submit-acceptance`, payload),
+  confirmAiComplete: (id: number) =>
+    http.post<RequirementDetailResponse>(`/requirements/${id}/confirm-ai-complete`),
+  manualClose: (id: number, payload: { note?: string; attachmentIds?: number[] }) =>
+    http.post<RequirementDetailResponse>(`/requirements/${id}/manual-close`, payload),
   comments: (id: number) => http.get<RequirementCommentResponse[]>(`/requirements/${id}/comments`),
   addComment: (id: number, body: string) =>
     http.post<RequirementCommentResponse>(`/requirements/${id}/comments`, { body }),
@@ -221,11 +243,13 @@ export const evaluationApi = {
 // ------------------------------------------------------------------ 通知
 
 export const notificationApi = {
-  list: (params: { unreadOnly?: boolean; page?: number; size?: number }) =>
-    http.get<PageResult<NotificationResponse>>('/notifications', { ...params }),
-  unreadCount: () => http.get<{ count: number }>('/notifications/unread-count'),
-  markRead: (id: number) => http.post<NotificationResponse>(`/notifications/${id}/read`),
-  markAllRead: () => http.post<void>('/notifications/read-all'),
+  list: (params: { unreadOnly?: boolean; page?: number; size?: number }, devUser?: string) =>
+    http.get<PageResult<NotificationResponse>>('/notifications', { ...params }, devUser),
+  unreadCount: (devUser?: string) => http.get<{ count: number }>('/notifications/unread-count', undefined, devUser),
+  markRead: (id: number, devUser?: string) =>
+    http.post<NotificationResponse>(`/notifications/${id}/read`, undefined, undefined, devUser),
+  markAllRead: (devUser?: string) =>
+    http.post<void>('/notifications/read-all', undefined, undefined, devUser),
 };
 
 // ------------------------------------------------------------------ 审计 / Outbox / 报表
@@ -271,6 +295,12 @@ export const taskHallApi = {
   claim: (id: number) => http.post<TaskHallTaskResponse>(`/task-hall/tasks/${id}/claim`),
   submit: (id: number, payload: TaskHallSubmitPayload) =>
     http.post<TaskHallTaskResponse>(`/task-hall/tasks/${id}/submit`, payload),
+  appendDelivery: (id: number, payload: TaskHallSubmitPayload) =>
+    http.post<TaskHallTaskResponse>(`/task-hall/tasks/${id}/append`, payload),
+  addComment: (id: number, payload: TaskHallCommentPayload) =>
+    http.post<TaskHallTaskResponse>(`/task-hall/tasks/${id}/comments`, payload),
+  setCommentsClosed: (id: number, closed: boolean) =>
+    http.post<TaskHallTaskResponse>(`/task-hall/tasks/${id}/comments/status`, { closed }),
   approve: (id: number, payload: TaskHallApprovePayload) =>
     http.post<TaskHallTaskResponse>(`/task-hall/tasks/${id}/approve`, payload),
   reject: (id: number, payload: TaskHallRejectPayload) =>

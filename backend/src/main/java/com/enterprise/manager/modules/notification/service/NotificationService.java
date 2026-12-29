@@ -90,6 +90,7 @@ public class NotificationService {
             case SUBMITTED_FOR_ACCEPTANCE -> "需求待验收";
             case ACCEPTED_DONE -> "需求验收通过并完成";
             case RETURNED_FOR_REWORK -> "需求被退回返工";
+            case AI_EVALUATED -> "AI 评估完成，待确认结单";
             case REOPENED -> "需求已重新打开";
             case CANCELLED -> "需求已取消";
             case TRANSFERRED -> "需求已转派";

@@ -7,6 +7,7 @@ import {
   Form,
   Input,
   Modal,
+  Segmented,
   Select,
   Space,
   Switch,
@@ -72,7 +73,9 @@ interface Filters {
 
 export default function RequirementsPage() {
   const { message } = App.useApp();
-  const { version } = useAuth();
+  const { me, devUsers, viewEmployeeNo, version } = useAuth();
+  const viewUserOption = devUsers.find((u) => u.employeeNo === (viewEmployeeNo ?? me?.employeeNo));
+  const viewUserId = viewUserOption?.id ?? me?.employeeId;
   const [searchParams, setSearchParams] = useSearchParams();
   const [projects, setProjects] = useState<ProjectResponse[]>([]);
   const [filters, setFilters] = useState<Filters>({
@@ -80,6 +83,7 @@ export default function RequirementsPage() {
     sort: 'createdAt,desc',
   });
   const [keywordInput, setKeywordInput] = useState('');
+  const [roleScope, setRoleScope] = useState<'ALL' | 'REQUESTER' | 'ASSIGNEE'>('ALL');
   const [page, setPage] = useState(0);
   const [size, setSize] = useState(10);
   const [data, setData] = useState<{ items: RequirementSummaryResponse[]; total: number; totalPages: number }>({
@@ -116,6 +120,8 @@ export default function RequirementsPage() {
         projectId: filters.projectId,
         statuses: filters.statuses && filters.statuses.length > 0 ? filters.statuses : undefined,
         priority: filters.priority,
+        requesterId: roleScope === 'REQUESTER' ? viewUserId : undefined,
+        assigneeId: roleScope === 'ASSIGNEE' ? viewUserId : undefined,
         keyword: filters.keyword,
         overdue: filters.overdue ? true : undefined,
         unassigned: filters.unassigned ? true : undefined,
@@ -130,7 +136,7 @@ export default function RequirementsPage() {
     } finally {
       setLoading(false);
     }
-  }, [filters, page, size]);
+  }, [filters, page, size, roleScope, viewUserId]);
 
   useEffect(() => {
     void loadProjects();
@@ -223,6 +229,7 @@ export default function RequirementsPage() {
         businessOwnerId: values.businessOwnerId ?? null,
         dueDate: values.dueDate ? (values.dueDate as Dayjs).format('YYYY-MM-DD') : null,
         acceptanceCriteria: values.acceptanceCriteria,
+        parentRequirementId: values.parentRequirementId ?? null,
         attachmentIds,
       });
       message.success('需求草稿已创建');
@@ -245,6 +252,24 @@ export default function RequirementsPage() {
   return (
     <div className="stack">
       <div className="glass-table-card">
+        <div className="req-scope-row">
+          <Segmented
+            className="req-filter-scope"
+            value={roleScope}
+            onChange={(value) => {
+              setRoleScope(value as 'ALL' | 'REQUESTER' | 'ASSIGNEE');
+              setPage(0);
+            }}
+            options={[
+              { value: 'ALL', label: '全部需求' },
+              { value: 'REQUESTER', label: '我提出的' },
+              { value: 'ASSIGNEE', label: '我开发的' },
+            ]}
+          />
+          <span className="muted" style={{ fontSize: 12 }}>
+            当前查看：{viewUserOption ? `${viewUserOption.name}（${viewUserOption.employeeNo}）` : (viewEmployeeNo ?? '—')} · 登录账号：{me?.name ?? '—'} · 全部需求范围为查看身份所属项目组
+          </span>
+        </div>
         <div className="toolbar req-toolbar" style={{ gap: 8 }}>
           <div className="req-filter-group">
             <Select
@@ -329,6 +354,12 @@ export default function RequirementsPage() {
           size="middle"
           loading={loading}
           dataSource={data.items}
+          locale={{
+            emptyText:
+              viewUserOption && viewUserOption.employeeNo !== me?.employeeNo
+                ? '当前查看身份与登录账号不在共同项目组，无法查看对方需求'
+                : '暂无需求',
+          }}
           scroll={{ x: 1080 }}
           pagination={{
             current: page + 1,
@@ -355,6 +386,8 @@ export default function RequirementsPage() {
                   <div style={{ marginTop: 4, display: 'flex', gap: 4, flexWrap: 'wrap' }}>
                     <TypeTag type={record.requirementType} />
                     <PriorityTag priority={record.priority} />
+                    {record.requesterId === viewUserId && <Tag color="blue">我提出的</Tag>}
+                    {record.assigneeId === viewUserId && <Tag color="green">我开发的</Tag>}
                     {record.overdue && <Tag color="red">逾期</Tag>}
                   </div>
                 </div>
@@ -376,6 +409,12 @@ export default function RequirementsPage() {
               dataIndex: 'status',
               width: 92,
               render: (value: RequirementStatus) => <StatusTag status={value} />,
+            },
+            {
+              title: '项目组',
+              dataIndex: 'projectGroupName',
+              width: 120,
+              render: (value: string | null) => value || <span className="muted">—</span>,
             },
             {
               title: '执行人',
@@ -427,6 +466,7 @@ export default function RequirementsPage() {
         okText="创建草稿"
         cancelText="取消"
         confirmLoading={creating}
+        centered
         width={640}
         destroyOnHidden
       >
@@ -439,6 +479,17 @@ export default function RequirementsPage() {
           </Form.Item>
           <Form.Item name="title" label="需求标题" rules={[{ required: true, message: '请输入需求标题' }]}>
             <Input maxLength={160} showCount placeholder="一句话说清楚要解决什么问题" />
+          </Form.Item>
+          <Form.Item name="parentRequirementId" label="上级任务（可选）">
+            <Select
+              allowClear
+              showSearch
+              optionFilterProp="label"
+              placeholder={createProjectId ? '不选则为顶层任务；选择后作为该主任务的下级任务' : '请先选择项目'}
+              options={data.items
+                .filter((item) => item.projectId === createProjectId)
+                .map((item) => ({ value: item.id, label: `#${item.id} ${item.title}` }))}
+            />
           </Form.Item>
           <Form.Item name="description" label="需求描述">
             <TextArea rows={3} maxLength={4000} placeholder="背景、目标与范围" />

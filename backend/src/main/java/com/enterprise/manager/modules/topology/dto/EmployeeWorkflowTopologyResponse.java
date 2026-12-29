@@ -16,7 +16,8 @@ public record EmployeeWorkflowTopologyResponse(
             String name,
             String title,
             String department,
-            String status) {
+            String status,
+            List<String> platformRoles) {
     }
 
     public record TaskNode(

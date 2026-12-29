@@ -25,6 +25,7 @@ const STORAGE_KEY = 'manager.employeeNo';
 const DEFAULT_USER = 'ADMIN';
 
 let currentEmployeeNo: string = localStorage.getItem(STORAGE_KEY) || DEFAULT_USER;
+let currentViewEmployeeNo = '';
 
 export function getDevUser(): string {
   return currentEmployeeNo;
@@ -37,7 +38,16 @@ export function setDevUser(employeeNo: string) {
 
 export function clearDevUser() {
   currentEmployeeNo = '';
+  currentViewEmployeeNo = '';
   localStorage.removeItem(STORAGE_KEY);
+}
+
+export function setViewUser(employeeNo: string) {
+  currentViewEmployeeNo = employeeNo === currentEmployeeNo ? '' : employeeNo;
+}
+
+export function clearViewUser() {
+  currentViewEmployeeNo = '';
 }
 
 type QueryValue = string | number | boolean | undefined | null | Array<string | number>;
@@ -45,6 +55,8 @@ type QueryValue = string | number | boolean | undefined | null | Array<string | 
 export interface RequestOptions {
   params?: Record<string, QueryValue>;
   body?: unknown;
+  /** 覆盖本次请求的 X-Dev-User（用于消息/资料始终按登录账号读取，不受右上角筛选身份影响）。 */
+  devUser?: string;
 }
 
 function buildUrl(path: string, params?: Record<string, QueryValue>): string {
@@ -65,8 +77,12 @@ function buildUrl(path: string, params?: Record<string, QueryValue>): string {
 
 async function request<T>(method: string, path: string, options: RequestOptions = {}): Promise<T> {
   const headers: Record<string, string> = {};
-  if (currentEmployeeNo) {
-    headers['X-Dev-User'] = currentEmployeeNo;
+  const requestUser = options.devUser || currentEmployeeNo;
+  if (requestUser) {
+    headers['X-Dev-User'] = requestUser;
+  }
+  if (!options.devUser && currentViewEmployeeNo && currentViewEmployeeNo !== currentEmployeeNo) {
+    headers['X-View-User'] = currentViewEmployeeNo;
   }
   if (options.body !== undefined) {
     headers['Content-Type'] = 'application/json';
@@ -181,9 +197,10 @@ async function blobRequest(path: string): Promise<BlobResult> {
 }
 
 export const http = {
-  get: <T>(path: string, params?: Record<string, QueryValue>) => request<T>('GET', path, { params }),
-  post: <T>(path: string, body?: unknown, params?: Record<string, QueryValue>) =>
-    request<T>('POST', path, { body, params }),
+  get: <T>(path: string, params?: Record<string, QueryValue>, devUser?: string) =>
+    request<T>('GET', path, { params, devUser }),
+  post: <T>(path: string, body?: unknown, params?: Record<string, QueryValue>, devUser?: string) =>
+    request<T>('POST', path, { body, params, devUser }),
   put: <T>(path: string, body?: unknown) => request<T>('PUT', path, { body }),
   delete: <T>(path: string) => request<T>('DELETE', path),
   upload: <T>(path: string, formData: FormData, params?: Record<string, QueryValue>) =>

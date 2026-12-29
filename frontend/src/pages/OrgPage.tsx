@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import type { ReactNode } from 'react';
 import {
   Alert,
   App,
@@ -17,7 +18,7 @@ import {
   Tag,
   Typography,
 } from 'antd';
-import { PlusOutlined, ReloadOutlined, SearchOutlined } from '@ant-design/icons';
+import { ApartmentOutlined, DeleteOutlined, DownOutlined, EditOutlined, PlusOutlined, ReloadOutlined, SearchOutlined, StopOutlined, TeamOutlined, UserAddOutlined } from '@ant-design/icons';
 import { Link } from 'react-router-dom';
 import { identityApi } from '../api/endpoints';
 import { describeError } from '../api/http';
@@ -27,6 +28,7 @@ import type {
   ExternalAccountResponse,
   ExternalProvider,
   PlatformRole,
+  ProjectGroupResponse,
 } from '../api/types';
 import { useAuth } from '../auth/AuthContext';
 import { PROVIDER_META, PlatformRoleTags, formatDateTime } from '../ui/meta';
@@ -38,9 +40,54 @@ type Dialog =
   | { kind: 'editEmployee'; employee: EmployeeResponse }
   | { kind: 'roles'; employee: EmployeeResponse }
   | { kind: 'disable'; employee: EmployeeResponse }
-  | { kind: 'createDepartment' }
+  | { kind: 'createDepartment'; parentId?: number | null }
   | { kind: 'editDepartment'; department: DepartmentResponse }
+  | { kind: 'createProjectGroup'; parentId?: number | null }
+  | { kind: 'editProjectGroup'; group: ProjectGroupResponse }
   | null;
+
+interface OrgTreeNode<T> {
+  item: T;
+  children: OrgTreeNode<T>[];
+}
+
+interface OrgTreeViewProps<T> {
+  nodes: OrgTreeNode<T>[];
+  getId: (item: T) => number;
+  collapsedIds: Set<number>;
+  onToggle: (id: number) => void;
+  renderNode: (
+    item: T,
+    opts: { hasChildren: boolean; collapsed: boolean; toggle: () => void },
+  ) => ReactNode;
+}
+
+function OrgTreeView<T>({ nodes, getId, collapsedIds, onToggle, renderNode }: OrgTreeViewProps<T>) {
+  if (nodes.length === 0) return null;
+  return (
+    <div className="org-tree-children">
+      {nodes.map((node) => {
+        const id = getId(node.item);
+        const hasChildren = node.children.length > 0;
+        const collapsed = collapsedIds.has(id);
+        return (
+          <div className="org-tree-node-wrap" key={id}>
+            {renderNode(node.item, { hasChildren, collapsed, toggle: () => onToggle(id) })}
+            {hasChildren && !collapsed && (
+              <OrgTreeView
+                nodes={node.children}
+                getId={getId}
+                collapsedIds={collapsedIds}
+                onToggle={onToggle}
+                renderNode={renderNode}
+              />
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
 
 export default function OrgPage() {
   const { message } = App.useApp();
@@ -66,6 +113,24 @@ export default function OrgPage() {
   const [departments, setDepartments] = useState<DepartmentResponse[]>([]);
   const [deptError, setDeptError] = useState<string | null>(null);
 
+  // ---------------- 项目组
+  const canManageGroups = isOrgAdmin || isPlatformAdmin;
+  const [projectGroups, setProjectGroups] = useState<ProjectGroupResponse[]>([]);
+  const [groupsError, setGroupsError] = useState<string | null>(null);
+  const [selectedGroupId, setSelectedGroupId] = useState<number | null>(null);
+  const [groupMemberDrawerOpen, setGroupMemberDrawerOpen] = useState(false);
+  const [groupSearchInput, setGroupSearchInput] = useState('');
+  const [groupSearchKeyword, setGroupSearchKeyword] = useState('');
+  const [groupSearchResults, setGroupSearchResults] = useState<EmployeeResponse[]>([]);
+  const [groupSearchDeptId, setGroupSearchDeptId] = useState<number | undefined>();
+  const [groupHasSearched, setGroupHasSearched] = useState(false);
+  const [groupSearchLoading, setGroupSearchLoading] = useState(false);
+  const [addingEmployeeId, setAddingEmployeeId] = useState<number | null>(null);
+  const [departmentDrawer, setDepartmentDrawer] = useState<DepartmentResponse | null>(null);
+  const [deptEmployees, setDeptEmployees] = useState<EmployeeResponse[]>([]);
+  const [deptEmployeesTotal, setDeptEmployeesTotal] = useState(0);
+  const [deptEmployeesLoading, setDeptEmployeesLoading] = useState(false);
+
   // ---------------- 弹窗与抽屉
   const [dialog, setDialog] = useState<Dialog>(null);
   const [saving, setSaving] = useState(false);
@@ -81,6 +146,17 @@ export default function OrgPage() {
       setDepartments(await identityApi.departments());
     } catch (err) {
       setDeptError(describeError(err));
+    }
+  }, []);
+
+  const loadProjectGroups = useCallback(async () => {
+    try {
+      setGroupsError(null);
+      const groups = await identityApi.projectGroups();
+      setProjectGroups(groups);
+      setSelectedGroupId((prev) => (prev != null && groups.some((g) => g.id === prev) ? prev : null));
+    } catch (err) {
+      setGroupsError(describeError(err));
     }
   }, []);
 
@@ -106,7 +182,8 @@ export default function OrgPage() {
 
   useEffect(() => {
     void loadDepartments();
-  }, [loadDepartments, version]);
+    void loadProjectGroups();
+  }, [loadDepartments, loadProjectGroups, version]);
 
   useEffect(() => {
     void loadEmployees();
@@ -154,6 +231,15 @@ export default function OrgPage() {
     if (dialog.kind === 'editDepartment') {
       form.setFieldsValue({ name: dialog.department.name, parentId: dialog.department.parentId });
     }
+    if (dialog.kind === 'createDepartment') {
+      form.setFieldsValue({ parentId: dialog.parentId ?? null });
+    }
+    if (dialog.kind === 'editProjectGroup') {
+      form.setFieldsValue({ name: dialog.group.name, parentId: dialog.group.parentId });
+    }
+    if (dialog.kind === 'createProjectGroup') {
+      form.setFieldsValue({ parentId: dialog.parentId ?? null });
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [dialog]);
 
@@ -198,9 +284,17 @@ export default function OrgPage() {
           await identityApi.updateDepartment(dialog.department.id, { name: values.name, parentId: values.parentId ?? null });
           message.success('部门已更新');
           break;
+        case 'createProjectGroup':
+          await identityApi.createProjectGroup({ name: values.name, parentId: values.parentId ?? null });
+          message.success('项目组已创建');
+          break;
+        case 'editProjectGroup':
+          await identityApi.updateProjectGroup(dialog.group.id, { name: values.name, parentId: values.parentId ?? null });
+          message.success('项目组已更新');
+          break;
       }
       setDialog(null);
-      await Promise.all([loadEmployees(), loadDepartments()]);
+      await Promise.all([loadEmployees(), loadDepartments(), loadProjectGroups()]);
     } catch (err) {
       if (err && typeof err === 'object' && 'errorFields' in err) return;
       message.error(describeError(err));
@@ -228,6 +322,61 @@ export default function OrgPage() {
       await identityApi.deactivateDepartment(department.id);
       message.success(`已停用部门 ${department.name}`);
       await loadDepartments();
+    } catch (err) {
+      message.error(describeError(err));
+    }
+  };
+
+  const loadGroupSearchResults = useCallback(async (keyword: string, departmentId?: number) => {
+    setGroupHasSearched(true);
+    setGroupSearchLoading(true);
+    try {
+      const page = await identityApi.employees({
+        keyword: keyword || undefined,
+        departmentId: departmentId ?? undefined,
+        status: 'ACTIVE',
+        page: 0,
+        size: 100,
+      });
+      setGroupSearchResults(page.items);
+    } catch (err) {
+      message.error(describeError(err));
+    } finally {
+      setGroupSearchLoading(false);
+    }
+  }, [message]);
+
+  const openGroupDrawer = (group: ProjectGroupResponse) => {
+    setSelectedGroupId(group.id);
+    setGroupSearchInput('');
+    setGroupSearchKeyword('');
+    setGroupSearchDeptId(undefined);
+    setGroupHasSearched(false);
+    setGroupSearchResults([]);
+    setGroupMemberDrawerOpen(true);
+  };
+
+  const addGroupMember = async (employeeId: number) => {
+    if (selectedGroupId == null) return;
+    setAddingEmployeeId(employeeId);
+    try {
+      await identityApi.addProjectGroupMember(selectedGroupId, employeeId);
+      message.success('已加入项目组');
+      await loadProjectGroups();
+      await loadGroupSearchResults(groupSearchKeyword, groupSearchDeptId);
+    } catch (err) {
+      message.error(describeError(err));
+    } finally {
+      setAddingEmployeeId(null);
+    }
+  };
+
+  const removeGroupMember = async (employeeId: number) => {
+    if (selectedGroupId == null) return;
+    try {
+      await identityApi.removeProjectGroupMember(selectedGroupId, employeeId);
+      message.success('已移出项目组');
+      await loadProjectGroups();
     } catch (err) {
       message.error(describeError(err));
     }
@@ -416,11 +565,206 @@ export default function OrgPage() {
     </>
   );
 
+  const deptTreeData = useMemo(() => {
+    const byParent = new Map<number | null, DepartmentResponse[]>();
+    departments.forEach((d) => {
+      const key = d.parentId ?? null;
+      const list = byParent.get(key) ?? [];
+      list.push(d);
+      byParent.set(key, list);
+    });
+    const build = (parentId: number | null): OrgTreeNode<DepartmentResponse>[] =>
+      (byParent.get(parentId) ?? []).map((d) => ({ item: d, children: build(d.id) }));
+    return build(null);
+  }, [departments]);
+
+  const selectedGroup = projectGroups.find((g) => g.id === selectedGroupId) ?? null;
+
+  const groupTreeData = useMemo(() => {
+    const byParent = new Map<number | null, ProjectGroupResponse[]>();
+    projectGroups.forEach((g) => {
+      const key = g.parentId ?? null;
+      const list = byParent.get(key) ?? [];
+      list.push(g);
+      byParent.set(key, list);
+    });
+    const build = (parentId: number | null): OrgTreeNode<ProjectGroupResponse>[] =>
+      (byParent.get(parentId) ?? []).map((g) => ({ item: g, children: build(g.id) }));
+    return build(null);
+  }, [projectGroups]);
+
+  const [deptCollapsed, setDeptCollapsed] = useState<Set<number>>(new Set());
+  const [groupCollapsed, setGroupCollapsed] = useState<Set<number>>(new Set());
+
+  const toggleDept = (id: number) => {
+    setDeptCollapsed((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const toggleGroup = (id: number) => {
+    setGroupCollapsed((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const openDepartmentDrawer = async (department: DepartmentResponse) => {
+    setDepartmentDrawer(department);
+    setDeptEmployees([]);
+    setDeptEmployeesTotal(0);
+    setDeptEmployeesLoading(true);
+    try {
+      const page = await identityApi.employees({ departmentId: department.id, page: 0, size: 100 });
+      setDeptEmployees(page.items);
+      setDeptEmployeesTotal(page.total);
+    } catch (err) {
+      message.error(describeError(err));
+    } finally {
+      setDeptEmployeesLoading(false);
+    }
+  };
+
+  const renderDeptCard = (
+    d: DepartmentResponse,
+    opts: { hasChildren: boolean; collapsed: boolean; toggle: () => void },
+  ) => (
+    <div
+      className={`org-tree-card org-tree-card-dept${d.active ? '' : ' inactive'}`}
+      role="button"
+      tabIndex={0}
+      onClick={() => void openDepartmentDrawer(d)}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          void openDepartmentDrawer(d);
+        }
+      }}
+    >
+      <div className="org-tree-card-top">
+        <span className="org-tree-icon"><ApartmentOutlined /></span>
+        <div className="org-tree-card-title">
+          <b>{d.name}</b>
+          <span className="mono">{d.code}</span>
+        </div>
+        {opts.hasChildren && (
+          <button
+            type="button"
+            className={`org-tree-caret${opts.collapsed ? ' collapsed' : ''}`}
+            aria-label={opts.collapsed ? '展开下级部门' : '折叠下级部门'}
+            aria-expanded={!opts.collapsed}
+            onClick={(e) => { e.stopPropagation(); opts.toggle(); }}
+          >
+            <DownOutlined />
+          </button>
+        )}
+      </div>
+      <div className="org-tree-card-meta">
+        <Tag color={d.active ? 'green' : 'default'}>{d.active ? '启用' : '已停用'}</Tag>
+        <span>{d.employeeCount} 人</span>
+      </div>
+      {isOrgAdmin && (
+        <div className="org-tree-card-actions" onClick={(e) => e.stopPropagation()}>
+          <Button
+            size="small"
+            type="link"
+            icon={<EditOutlined />}
+            disabled={!d.active}
+            onClick={() => openDialog({ kind: 'editDepartment', department: d })}
+          >
+            编辑
+          </Button>
+          {d.active && (
+            <Button
+              size="small"
+              type="link"
+              icon={<PlusOutlined />}
+              onClick={() => openDialog({ kind: 'createDepartment', parentId: d.id })}
+            >
+              新增子部门
+            </Button>
+          )}
+          {d.active && (
+            <Popconfirm
+              title={`停用部门 ${d.name}？`}
+              description="部门下仍有在职员工或启用子部门时无法停用。"
+              onConfirm={() => void deactivateDepartment(d)}
+            >
+              <Button size="small" type="link" danger icon={<StopOutlined />}>停用</Button>
+            </Popconfirm>
+          )}
+        </div>
+      )}
+    </div>
+  );
+
+  const renderGroupCard = (
+    g: ProjectGroupResponse,
+    opts: { hasChildren: boolean; collapsed: boolean; toggle: () => void },
+  ) => (
+    <div
+      className={`org-tree-card org-tree-card-group${selectedGroupId === g.id ? ' active' : ''}`}
+      role="button"
+      tabIndex={0}
+      onClick={() => openGroupDrawer(g)}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          openGroupDrawer(g);
+        }
+      }}
+    >
+      <div className="org-tree-card-top">
+        <span className="org-tree-icon org-tree-icon-group"><TeamOutlined /></span>
+        <div className="org-tree-card-title">
+          <b>{g.name}</b>
+          <span>{g.memberCount} 名成员</span>
+        </div>
+        {opts.hasChildren && (
+          <button
+            type="button"
+            className={`org-tree-caret${opts.collapsed ? ' collapsed' : ''}`}
+            aria-label={opts.collapsed ? '展开下级项目组' : '折叠下级项目组'}
+            aria-expanded={!opts.collapsed}
+            onClick={(e) => { e.stopPropagation(); opts.toggle(); }}
+          >
+            <DownOutlined />
+          </button>
+        )}
+      </div>
+      {canManageGroups && (
+        <div className="org-tree-card-actions">
+          <Button
+            size="small"
+            type="link"
+            icon={<EditOutlined />}
+            onClick={(e) => { e.stopPropagation(); openDialog({ kind: 'editProjectGroup', group: g }); }}
+          >
+            编辑
+          </Button>
+          <Button
+            size="small"
+            type="link"
+            icon={<PlusOutlined />}
+            onClick={(e) => { e.stopPropagation(); openDialog({ kind: 'createProjectGroup', parentId: g.id }); }}
+          >
+            新增子组
+          </Button>
+        </div>
+      )}
+    </div>
+  );
+
   const departmentTab = (
     <>
       <div className="toolbar">
         <div className="muted" style={{ fontSize: 12.5 }}>
-          组织目录（仅组织管理员可维护）；部门下仍有在职员工或启用子部门时不可停用。
+          部门机构（拓扑树形结构，仅组织管理员可维护）；部门下仍有在职员工或启用子部门时不可停用。
         </div>
         <div className="spacer" />
         <Button icon={<ReloadOutlined />} onClick={() => void loadDepartments()} />
@@ -431,65 +775,74 @@ export default function OrgPage() {
         )}
       </div>
       {deptError && <Alert type="error" showIcon title="加载部门失败" description={deptError} style={{ marginBottom: 12 }} />}
-      <Table<DepartmentResponse>
-        rowKey="id"
-        pagination={false}
-        dataSource={departments}
-        columns={[
-          { title: '部门编码', dataIndex: 'code', width: 120, render: (v: string) => <span className="mono">{v}</span> },
-          { title: '部门名称', dataIndex: 'name' },
-          {
-            title: '上级部门',
-            dataIndex: 'parentId',
-            width: 140,
-            render: (v: number | null) => (v ? deptName.get(v) ?? `#${v}` : <span className="muted">—（根）</span>),
-          },
-          { title: '员工数', dataIndex: 'employeeCount', width: 84, align: 'right' },
-          {
-            title: '状态',
-            dataIndex: 'active',
-            width: 84,
-            render: (active: boolean) => (active ? <Tag color="green">启用</Tag> : <Tag>已停用</Tag>),
-          },
-          {
-            title: '创建时间',
-            dataIndex: 'createdAt',
-            width: 140,
-            render: (v: string) => <span className="muted">{formatDateTime(v)}</span>,
-          },
-          ...(isOrgAdmin
-            ? [
-                {
-                  title: '操作',
-                  width: 140,
-                  render: (_: unknown, record: DepartmentResponse) => (
-                    <Space size={4}>
-                      <Button
-                        size="small"
-                        type="link"
-                        disabled={!record.active}
-                        onClick={() => openDialog({ kind: 'editDepartment', department: record })}
-                      >
-                        编辑
-                      </Button>
-                      {record.active && (
-                        <Popconfirm
-                          title={`停用部门 ${record.name}？`}
-                          description="部门下仍有在职员工或启用子部门时无法停用。"
-                          onConfirm={() => void deactivateDepartment(record)}
-                        >
-                          <Button size="small" type="link" danger>
-                            停用
-                          </Button>
-                        </Popconfirm>
-                      )}
-                    </Space>
-                  ),
-                },
-              ]
-            : []),
-        ]}
-      />
+      {deptTreeData.length === 0 ? (
+        <div className="muted" style={{ padding: '16px 0' }}>暂无部门</div>
+      ) : (
+        <div className="org-tree-panel org-tree-canvas">
+          <div className="org-tree-root">
+            <div className="org-tree-root-node org-tree-root-danger">
+              <span className="org-tree-root-icon"><ApartmentOutlined /></span>
+              <div className="org-tree-root-text">
+                <b>部门机构</b>
+                <span>共 {departments.length} 个部门 · 点击箭头展开或折叠下级</span>
+              </div>
+            </div>
+          </div>
+          <div className="org-tree-body">
+            <OrgTreeView
+              nodes={deptTreeData}
+              getId={(d) => d.id}
+              collapsedIds={deptCollapsed}
+              onToggle={toggleDept}
+              renderNode={renderDeptCard}
+            />
+          </div>
+        </div>
+      )}
+    </>
+  );
+
+  const projectGroupTab = (
+    <>
+      <div className="toolbar">
+        <div className="muted" style={{ fontSize: 12.5 }}>
+          项目组（拓扑树形结构）；可将员工加入项目组，新建项目时可选择归属项目组。
+        </div>
+        <div className="spacer" />
+        <Button icon={<ReloadOutlined />} onClick={() => void loadProjectGroups()} />
+        {canManageGroups && (
+          <Button type="primary" icon={<PlusOutlined />} onClick={() => openDialog({ kind: 'createProjectGroup' })}>
+            新建项目组
+          </Button>
+        )}
+      </div>
+      {groupsError && <Alert type="error" showIcon title="加载项目组失败" description={groupsError} style={{ marginBottom: 12 }} />}
+      <div className="org-tree-panel org-tree-canvas">
+        {groupTreeData.length === 0 ? (
+          <div className="muted" style={{ padding: '16px 0' }}>暂无项目组，点击右上角新建</div>
+        ) : (
+          <>
+            <div className="org-tree-root">
+              <div className="org-tree-root-node org-tree-root-group">
+                <span className="org-tree-root-icon"><TeamOutlined /></span>
+                <div className="org-tree-root-text">
+                  <b>项目组</b>
+                  <span>共 {projectGroups.length} 个项目组 · 点击卡片查看成员与添加人员</span>
+                </div>
+              </div>
+            </div>
+            <div className="org-tree-body">
+              <OrgTreeView
+                nodes={groupTreeData}
+                getId={(g) => g.id}
+                collapsedIds={groupCollapsed}
+                onToggle={toggleGroup}
+                renderNode={renderGroupCard}
+              />
+            </div>
+          </>
+        )}
+      </div>
     </>
   );
 
@@ -505,7 +858,11 @@ export default function OrgPage() {
             ? `停用员工 · ${dialog.employee.name}`
             : dialog.kind === 'createDepartment'
               ? '新建部门'
-              : `编辑部门 · ${dialog.department.name}`;
+              : dialog.kind === 'editDepartment'
+                ? `编辑部门 · ${dialog.department.name}`
+                : dialog.kind === 'createProjectGroup'
+                  ? '新建项目组'
+                  : `编辑项目组 · ${dialog.group.name}`;
 
   return (
     <div className="glass-table-card">
@@ -514,7 +871,8 @@ export default function OrgPage() {
         onChange={setActiveTab}
         items={[
           { key: 'employees', label: '员工目录', children: employeeTab },
-          { key: 'departments', label: '部门结构', children: departmentTab },
+          { key: 'departments', label: '部门机构', children: departmentTab },
+          { key: 'projectGroups', label: '项目组', children: projectGroupTab },
         ]}
       />
 
@@ -648,6 +1006,37 @@ export default function OrgPage() {
               </Form.Item>
             </>
           )}
+          {dialog?.kind === 'createProjectGroup' && (
+            <>
+              <Form.Item name="name" label="项目组名称" rules={[{ required: true, message: '请输入项目组名称' }]}>
+                <Input maxLength={100} />
+              </Form.Item>
+              <Form.Item name="parentId" label="上级项目组">
+                <Select
+                  allowClear
+                  placeholder="不选则为根项目组"
+                  options={projectGroups.map((g) => ({ value: g.id, label: g.name }))}
+                />
+              </Form.Item>
+            </>
+          )}
+
+          {dialog?.kind === 'editProjectGroup' && (
+            <>
+              <Form.Item name="name" label="项目组名称" rules={[{ required: true, message: '请输入项目组名称' }]}>
+                <Input maxLength={100} />
+              </Form.Item>
+              <Form.Item name="parentId" label="上级项目组">
+                <Select
+                  allowClear
+                  placeholder="不选则为根项目组"
+                  options={projectGroups
+                    .filter((g) => g.id !== dialog.group.id)
+                    .map((g) => ({ value: g.id, label: g.name }))}
+                />
+              </Form.Item>
+            </>
+          )}
         </Form>
       </Modal>
 
@@ -735,6 +1124,183 @@ export default function OrgPage() {
                 title="仅组织管理员可维护外部账号映射"
               />
             )}
+          </>
+        )}
+      </Drawer>
+
+      <Drawer
+        open={groupMemberDrawerOpen}
+        onClose={() => {
+          setGroupMemberDrawerOpen(false);
+          setSelectedGroupId(null);
+        }}
+        size={520}
+        title={selectedGroup ? `项目组 · ${selectedGroup.name}` : '项目组'}
+        destroyOnHidden
+      >
+        {selectedGroup && (
+          <>
+            <Descriptions column={2} size="small" bordered style={{ marginBottom: 14 }}>
+              <Descriptions.Item label="项目组名称">{selectedGroup.name}</Descriptions.Item>
+              <Descriptions.Item label="成员数量">{selectedGroup.memberCount} 人</Descriptions.Item>
+              <Descriptions.Item label="上级项目组" span={2}>
+                {selectedGroup.parentId ? projectGroups.find((g) => g.id === selectedGroup.parentId)?.name ?? `#${selectedGroup.parentId}` : '—（根项目组）'}
+              </Descriptions.Item>
+            </Descriptions>
+            <div className="detail-section-title" style={{ marginTop: 0 }}>当前成员</div>
+            {selectedGroup.members.length === 0 ? (
+              <div className="muted" style={{ fontSize: 12.5, padding: '4px 0 10px' }}>暂无成员</div>
+            ) : (
+              <div className="org-group-members" style={{ marginBottom: 16 }}>
+                {selectedGroup.members.map((m) => (
+                  <div key={m.employeeId} className="org-group-member">
+                    <span className="org-group-avatar">{m.name.slice(0, 1)}</span>
+                    <div className="org-group-member-info">
+                      <b>{m.name}</b>
+                      <span className="muted">{m.employeeNo}{m.title ? ` · ${m.title}` : ''}</span>
+                    </div>
+                    {canManageGroups && (
+                      <Button size="small" type="link" danger icon={<DeleteOutlined />} onClick={() => void removeGroupMember(m.employeeId)}>
+                        移除
+                      </Button>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+            <div className="detail-section-title">添加人员</div>
+            <div className="org-group-search">
+              <Input
+                allowClear
+                prefix={<SearchOutlined />}
+                placeholder="搜索姓名 / 员工号 / 邮箱"
+                value={groupSearchInput}
+                onChange={(e) => setGroupSearchInput(e.target.value)}
+                onPressEnter={() => {
+                  const kw = groupSearchInput.trim();
+                  setGroupSearchKeyword(kw);
+                  void loadGroupSearchResults(kw, groupSearchDeptId);
+                }}
+              />
+              <Select
+                allowClear
+                showSearch
+                optionFilterProp="label"
+                placeholder="按部门搜索"
+                style={{ width: 170, flex: 'none' }}
+                value={groupSearchDeptId}
+                onChange={(value?: number) => {
+                  setGroupSearchDeptId(value);
+                  void loadGroupSearchResults(groupSearchInput.trim(), value);
+                }}
+                options={departments.map((d) => ({ value: d.id, label: d.name }))}
+              />
+              <Button
+                type="primary"
+                icon={<SearchOutlined />}
+                onClick={() => {
+                  const kw = groupSearchInput.trim();
+                  setGroupSearchKeyword(kw);
+                  void loadGroupSearchResults(kw, groupSearchDeptId);
+                }}
+              >
+                搜索
+              </Button>
+            </div>
+            {groupHasSearched ? (
+              <Table<EmployeeResponse>
+                rowKey="id"
+                size="small"
+                loading={groupSearchLoading}
+                dataSource={groupSearchResults}
+                pagination={false}
+                locale={{ emptyText: '未找到匹配的在职员工' }}
+                columns={[
+                  { title: '员工号', dataIndex: 'employeeNo', width: 96, render: (v: string) => <span className="mono">{v}</span> },
+                  { title: '姓名', dataIndex: 'name', width: 86 },
+                  { title: '岗位', dataIndex: 'title', render: (v: string | null) => v ?? '—' },
+                  {
+                    title: '操作',
+                    width: 82,
+                    render: (_: unknown, record) => {
+                      const inGroup = selectedGroup.members.some((m) => m.employeeId === record.id);
+                      return inGroup ? (
+                        <Tag color="green">已加入</Tag>
+                      ) : (
+                        <Button
+                          size="small"
+                          type="link"
+                          icon={<UserAddOutlined />}
+                          loading={addingEmployeeId === record.id}
+                          onClick={() => void addGroupMember(record.id)}
+                        >
+                          添加
+                        </Button>
+                      );
+                    },
+                  },
+                ]}
+              />
+            ) : (
+              <div className="muted" style={{ fontSize: 12.5, padding: '6px 0' }}>
+                请输入姓名 / 员工号 / 邮箱，或选择部门后点击「搜索」；也可直接选择部门查看该部门全部人员
+              </div>
+            )}
+          </>
+        )}
+      </Drawer>
+      <Drawer
+        open={departmentDrawer !== null}
+        onClose={() => setDepartmentDrawer(null)}
+        size={560}
+        title={departmentDrawer ? `部门人员 · ${departmentDrawer.name}` : '部门人员'}
+        destroyOnHidden
+      >
+        {departmentDrawer && (
+          <>
+            <Descriptions column={2} size="small" bordered style={{ marginBottom: 14 }}>
+              <Descriptions.Item label="部门编码">{departmentDrawer.code}</Descriptions.Item>
+              <Descriptions.Item label="状态">{departmentDrawer.active ? '启用' : '已停用'}</Descriptions.Item>
+              <Descriptions.Item label="上级部门">
+                {departmentDrawer.parentId ? deptName.get(departmentDrawer.parentId) ?? `#${departmentDrawer.parentId}` : '—（根）'}
+              </Descriptions.Item>
+              <Descriptions.Item label="人员数量">{deptEmployeesTotal} 人</Descriptions.Item>
+            </Descriptions>
+            <div className="toolbar" style={{ marginBottom: 10 }}>
+              <span className="muted">该部门下的员工（含已停用）</span>
+              <div className="spacer" />
+              <Button
+                size="small"
+                icon={<TeamOutlined />}
+                onClick={() => {
+                  setActiveTab('employees');
+                  setDeptFilter(departmentDrawer.id);
+                  setEmpPage(0);
+                  setDepartmentDrawer(null);
+                }}
+              >
+                在员工目录中查看
+              </Button>
+            </div>
+            <Table<EmployeeResponse>
+              rowKey="id"
+              size="small"
+              loading={deptEmployeesLoading}
+              dataSource={deptEmployees}
+              pagination={false}
+              locale={{ emptyText: '该部门暂无员工' }}
+              columns={[
+                { title: '员工号', dataIndex: 'employeeNo', width: 96, render: (v: string) => <span className="mono">{v}</span> },
+                { title: '姓名', dataIndex: 'name', width: 92 },
+                { title: '岗位', dataIndex: 'title', render: (v: string | null) => v ?? '—' },
+                {
+                  title: '状态',
+                  dataIndex: 'status',
+                  width: 74,
+                  render: (s: string) => (s === 'ACTIVE' ? <Tag color="green">在职</Tag> : <Tag>已停用</Tag>),
+                },
+              ]}
+            />
           </>
         )}
       </Drawer>

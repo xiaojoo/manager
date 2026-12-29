@@ -37,6 +37,9 @@ public record TaskHallTaskResponse(
         Integer reviewScore,
         Instant reviewedAt,
         Instant closedAt,
+        boolean commentsClosed,
+        boolean canManageComments,
         List<AttachmentResponse> attachments,
-        List<TaskHallEventResponse> events) {
+        List<TaskHallEventResponse> events,
+        List<TaskHallCommentResponse> comments) {
 }

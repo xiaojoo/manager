@@ -14,6 +14,7 @@ public record RequirementSummaryResponse(
         Long projectId,
         String projectCode,
         String projectName,
+        String projectGroupName,
         String title,
         RequirementType requirementType,
         RequirementPriority priority,

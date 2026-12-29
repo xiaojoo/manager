@@ -21,6 +21,9 @@ public class Project extends BaseEntity {
     @Column(length = 2000)
     private String description;
 
+    @Column(name = "project_group_id")
+    private Long projectGroupId;
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 16)
     private ProjectStatus status = ProjectStatus.ACTIVE;
@@ -53,6 +56,14 @@ public class Project extends BaseEntity {
 
     public void setDescription(String description) {
         this.description = description;
+    }
+
+    public Long getProjectGroupId() {
+        return projectGroupId;
+    }
+
+    public void setProjectGroupId(Long projectGroupId) {
+        this.projectGroupId = projectGroupId;
     }
 
     public ProjectStatus getStatus() {

@@ -2778,3 +2778,317 @@ body.theme-dark .hall-action-hint {
     width: auto;
   }
 }
+
+/* ---------------------------------------------------------------- 拓扑树连线造型 */
+
+.hall-tree-bus::before {
+  width: 2px;
+  border-radius: 2px;
+  background: linear-gradient(180deg, rgba(197, 138, 42, 0.85), var(--hall-wire));
+  box-shadow: 0 0 8px rgba(197, 138, 42, 0.22);
+}
+
+.hall-tree-bus::after {
+  top: 22px;
+  height: 2px;
+  border-radius: 99px;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    var(--hall-wire-soft) 4%,
+    var(--hall-wire) 18%,
+    rgba(197, 138, 42, 0.45) 50%,
+    var(--hall-wire) 82%,
+    var(--hall-wire-soft) 96%,
+    transparent 100%
+  );
+  box-shadow: 0 2px 10px rgba(47, 111, 237, 0.12);
+}
+
+.hall-tree-rarity::before {
+  width: 2px;
+  border-radius: 2px;
+  background: linear-gradient(180deg, var(--hall-wire), var(--rarity-color) 72%, color-mix(in srgb, var(--rarity-color) 55%, transparent));
+  opacity: 0.8;
+}
+
+.hall-tree-rarity::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: -3px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  transform: translateX(-50%);
+  background: var(--rarity-color);
+  box-shadow:
+    0 0 0 2px var(--hall-card-solid),
+    0 0 10px color-mix(in srgb, var(--rarity-color) 55%, transparent);
+  opacity: 0.85;
+  pointer-events: none;
+  transition: opacity 0.2s ease, box-shadow 0.2s ease;
+}
+
+.hall-tree-rarity.drill-match::after {
+  opacity: 1;
+  box-shadow:
+    0 0 0 2px var(--hall-card-solid),
+    0 0 0 4px color-mix(in srgb, var(--rarity-color) 22%, transparent),
+    0 0 14px color-mix(in srgb, var(--rarity-color) 70%, transparent);
+}
+
+.hall-tree-categories::before {
+  width: 2px;
+  border-radius: 2px;
+  background: linear-gradient(180deg, var(--rarity-color), var(--hall-wire-soft));
+  opacity: 0.55;
+}
+
+.hall-tree-category::before {
+  width: 2px;
+  border-radius: 2px;
+  background: linear-gradient(180deg, var(--hall-wire-soft), color-mix(in srgb, var(--rarity-color) 55%, transparent));
+}
+
+.hall-tree-category-head {
+  position: relative;
+}
+
+.hall-tree-category-head::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: -5px;
+  width: 5px;
+  height: 5px;
+  transform: translateX(-50%) rotate(45deg);
+  border-radius: 1px;
+  background: var(--rarity-color);
+  box-shadow: 0 0 0 2px var(--hall-card-solid);
+  opacity: 0.7;
+  pointer-events: none;
+}
+
+.hall-tree-category-head:hover::after {
+  opacity: 1;
+}
+
+.hall-tree-tasks::before {
+  width: 2px;
+  border-radius: 2px;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--rarity-color) 45%, transparent), transparent);
+  opacity: 0.8;
+}
+
+/* ---------------------------------------------------------------- 悬赏评论 */
+
+.hall-comments-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 9px;
+}
+
+.hall-comments-head h3 {
+  margin: 0;
+}
+
+.hall-comments-head .ant-btn {
+  height: 26px;
+  padding: 0 9px;
+  border-radius: 7px;
+  font-size: 11.5px;
+  box-shadow: none;
+}
+
+.hall-comments-closed {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 9px;
+  padding: 8px 11px;
+  border-radius: 9px;
+  font-size: 11.5px;
+  color: var(--ink3);
+  background: var(--hall-soft);
+  border: 1px dashed var(--hall-line);
+}
+
+.hall-comment-list {
+  list-style: none;
+  margin: 0 0 10px;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.hall-comment {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 9px 11px;
+  border-radius: 10px;
+  background: var(--hall-card-bg);
+  border: 1px solid var(--hall-border);
+}
+
+.hall-comment-avatar {
+  flex: none;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-size: 11px;
+  font-weight: 700;
+  color: #fff;
+  background: linear-gradient(135deg, #3c7bf2, #1d55c4);
+}
+
+.hall-comment-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.hall-comment-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  line-height: 1.4;
+}
+
+.hall-comment-head b {
+  font-size: 12px;
+  color: var(--ink);
+}
+
+.hall-comment-head time {
+  font-size: 10.5px;
+  color: var(--ink3);
+}
+
+.hall-comment-main p {
+  margin: 3px 0 0;
+  font-size: 12.5px;
+  line-height: 1.65;
+  color: var(--ink2);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.hall-comment-form {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.hall-comment-form .ant-input-textarea {
+  width: 100%;
+}
+
+.hall-comment-form .ant-btn-primary {
+  height: 32px;
+  padding: 0 14px;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  box-shadow: 0 6px 14px rgba(47, 111, 237, 0.2);
+}
+
+.hall-drawer-footer {
+  flex-wrap: wrap;
+}
+
+/* 评论输入框与发表按钮同行对齐 */
+.hall-comment-form {
+  flex-direction: row;
+  align-items: stretch;
+  gap: 8px;
+  width: 100%;
+}
+
+.hall-comment-form > .ant-input-textarea,
+.hall-comment-form > .ant-input-affix-wrapper,
+.hall-comment-form .ant-input-textarea-affix-wrapper {
+  flex: 1;
+  min-width: 0;
+  width: auto !important;
+}
+
+.hall-comment-form .ant-btn-primary {
+  flex: none;
+  align-self: stretch;
+  height: auto;
+  min-height: 54px;
+  padding: 0 16px;
+  border-radius: 10px;
+  white-space: nowrap;
+}
+
+/* 评论表单：输入框独立一行，下方为评分与发表按钮 */
+.hall-comment-form {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  width: 100%;
+}
+
+.hall-comment-form > .ant-input-textarea,
+.hall-comment-form > .ant-input-affix-wrapper,
+.hall-comment-form .ant-input-textarea-affix-wrapper {
+  flex: none;
+  width: 100% !important;
+}
+
+.hall-comment-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.hall-comment-rate {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  color: var(--ink3);
+}
+
+.hall-comment-rate .ant-rate,
+.hall-comment-stars {
+  font-size: 15px;
+  margin: 0;
+  color: var(--hall-gold);
+}
+
+.hall-comment-rate .ant-rate-star,
+.hall-comment-stars .ant-rate-star {
+  margin-inline-end: 2px;
+}
+
+.hall-comment-stars {
+  font-size: 11px;
+  line-height: 1;
+}
+
+.hall-comment-form .hall-comment-toolbar .ant-btn-primary {
+  flex: none;
+  align-self: center;
+  height: 34px;
+  min-height: 0;
+  padding: 0 16px;
+  border-radius: 9px;
+  font-size: 12.5px;
+  font-weight: 600;
+  box-shadow: 0 6px 14px rgba(47, 111, 237, 0.2);
+}
+
+.hall-comment-attachments {
+  margin-top: 8px;
+}

@@ -13,7 +13,6 @@ import {
   Input,
   InputNumber,
   Modal,
-  Popconfirm,
   Progress,
   Rate,
   Select,
@@ -74,6 +73,8 @@ type DialogState =
   | { kind: 'progress' }
   | { kind: 'evaluation' }
   | { kind: 'accept'; conclusion: AcceptanceConclusion }
+  | { kind: 'submitAcceptance' }
+  | { kind: 'manualClose' }
   | null;
 
 interface ChecklistDraft {
@@ -87,9 +88,7 @@ const SIMPLE_ACTIONS: RequirementAction[] = [
   'WITHDRAW',
   'START_TRIAGE',
   'ACCEPT_POOL',
-  'CLAIM',
   'RESUME',
-  'SUBMIT_ACCEPTANCE',
 ];
 const REASON_ACTIONS: Array<'reject' | 'hold' | 'reopen' | 'cancel'> = ['reject', 'hold', 'reopen', 'cancel'];
 const PRIMARY_ACTIONS = new Set<RequirementAction>([
@@ -103,7 +102,7 @@ const PRIMARY_ACTIONS = new Set<RequirementAction>([
 const DANGER_ACTIONS = new Set<RequirementAction>(['REJECT', 'CANCEL']);
 
 export default function RequirementDetailDrawer({ open, requirementId, onClose, onChanged }: Props) {
-  const { message } = App.useApp();
+  const { message, modal } = App.useApp();
   const { me, version } = useAuth();
   const [detail, setDetail] = useState<RequirementDetailResponse | null>(null);
   const [bundle, setBundle] = useState<EvaluationBundleResponse | null>(null);
@@ -117,6 +116,9 @@ export default function RequirementDetailDrawer({ open, requirementId, onClose, 
   const [submittingComment, setSubmittingComment] = useState(false);
   const [dialogSubmitting, setDialogSubmitting] = useState(false);
   const [acceptFiles, setAcceptFiles] = useState<File[]>([]);
+  const [materialFiles, setMaterialFiles] = useState<File[]>([]);
+  const [manualCloseFiles, setManualCloseFiles] = useState<File[]>([]);
+  const claimAutoCloseRef = useRef(false);
   const [dialog, setDialog] = useState<DialogState>(null);
   const [checklistDraft, setChecklistDraft] = useState<ChecklistDraft[]>([]);
   const [checklistDirty, setChecklistDirty] = useState(false);
@@ -130,13 +132,13 @@ export default function RequirementDetailDrawer({ open, requirementId, onClose, 
       setError(null);
       try {
         const current = await requirementApi.get(id);
-        const [evalBundle, project] = await Promise.all([
-          evaluationApi.bundle(id),
-          projectApi.get(current.projectId),
-        ]);
         setDetail(current);
+        const [evalBundle, project] = await Promise.all([
+          evaluationApi.bundle(id).catch(() => null),
+          projectApi.get(current.projectId).catch(() => null),
+        ]);
         setBundle(evalBundle);
-        setMembers(project.members.filter((m) => m.active));
+        setMembers(project ? project.members.filter((m) => m.active) : []);
       } catch (err) {
         setError(describeError(err));
       } finally {
@@ -256,6 +258,12 @@ export default function RequirementDetailDrawer({ open, requirementId, onClose, 
       dialogForm.setFieldsValue({ qualityScore: 4 });
       setAcceptFiles([]);
     }
+    if (dialog.kind === 'submitAcceptance') {
+      setMaterialFiles([]);
+    }
+    if (dialog.kind === 'manualClose') {
+      setManualCloseFiles([]);
+    }
     // 仅在打开/切换弹窗类型时回填
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [dialog]);
@@ -317,6 +325,37 @@ export default function RequirementDetailDrawer({ open, requirementId, onClose, 
             attachmentIds,
           });
           message.success(dialog.conclusion === 'PASS' ? '验收通过，需求已完成' : '已退回返工');
+          break;
+        }
+        case 'submitAcceptance': {
+          const attachmentIds: number[] = [];
+          for (const file of materialFiles) {
+            const uploaded = await attachmentApi.upload(file, 'REQUIREMENT_DELIVERY');
+            attachmentIds.push(uploaded.id);
+          }
+          await requirementApi.submitAcceptance(requirementId, {
+            note: values.materialNote?.trim() || undefined,
+            attachmentIds,
+          });
+          message.success('验收材料已提交，已完成 AI 完成度评估');
+          break;
+        }
+        case 'manualClose': {
+          const note = values.closeNote?.trim() || '';
+          if (!note && manualCloseFiles.length === 0) {
+            message.warning('主动关闭需填写描述或上传附件');
+            return;
+          }
+          const attachmentIds: number[] = [];
+          for (const file of manualCloseFiles) {
+            const uploaded = await attachmentApi.upload(file, 'REQUIREMENT_DELIVERY');
+            attachmentIds.push(uploaded.id);
+          }
+          await requirementApi.manualClose(requirementId, {
+            note: note || undefined,
+            attachmentIds,
+          });
+          message.success('需求已主动关闭');
           break;
         }
       }
@@ -444,9 +483,13 @@ export default function RequirementDetailDrawer({ open, requirementId, onClose, 
               ? '登记工时与进度'
               : dialog.kind === 'evaluation'
                 ? '编辑实施前评估'
-                : dialog.conclusion === 'PASS'
-                  ? '验收通过'
-                  : '退回返工';
+                : dialog.kind === 'submitAcceptance'
+                  ? '提交验收材料'
+                  : dialog.kind === 'manualClose'
+                    ? '主动关闭需求'
+                    : dialog.conclusion === 'PASS'
+                      ? '验收通过'
+                      : '退回返工';
 
   return (
     <>
@@ -473,15 +516,102 @@ export default function RequirementDetailDrawer({ open, requirementId, onClose, 
                     type: PRIMARY_ACTIONS.has(action) ? ('primary' as const) : ('default' as const),
                     danger: DANGER_ACTIONS.has(action),
                   };
+                  if (action === 'CLAIM') {
+                    return (
+                      <Button
+                        key={action}
+                        {...common}
+                        onClick={() => {
+                          claimAutoCloseRef.current = false;
+                          modal.confirm({
+                            title: `确认${label}？`,
+                            centered: true,
+                            okText: '确认领取',
+                            cancelText: '取消',
+                            content: (
+                              <div style={{ display: 'flex', flexDirection: 'column', gap: 10, paddingTop: 6 }}>
+                                <span>领取后请上传代码、截图、文档等交付材料，系统将结合代码仓库进行 AI 完成度评估。</span>
+                                <Checkbox
+                                  onChange={(event) => { claimAutoCloseRef.current = event.target.checked; }}
+                                >
+                                  任务评估完成后自动关闭（AI 评估达标后会发消息给开发者，确认后结单）
+                                </Checkbox>
+                              </div>
+                            ),
+                            onOk: async () => {
+                              if (requirementId == null) return;
+                              await requirementApi.claimRequirement(requirementId, claimAutoCloseRef.current);
+                              message.success('领取需求成功');
+                              await refreshAll();
+                            },
+                          });
+                        }}
+                      >
+                        {label}
+                      </Button>
+                    );
+                  }
+                  if (action === 'SUBMIT_ACCEPTANCE') {
+                    return (
+                      <Button key={action} {...common} onClick={() => openDialog({ kind: 'submitAcceptance' })}>
+                        {label}
+                      </Button>
+                    );
+                  }
+                  if (action === 'CLOSE_MANUALLY') {
+                    return (
+                      <Button key={action} {...common} onClick={() => openDialog({ kind: 'manualClose' })}>
+                        {label}
+                      </Button>
+                    );
+                  }
+                  if (action === 'CONFIRM_AI_COMPLETE') {
+                    return (
+                      <Button
+                        key={action}
+                        type="primary"
+                        size="small"
+                        onClick={() => {
+                          if (requirementId == null) return;
+                          modal.confirm({
+                            title: '确认 AI 评估结果并结单？',
+                            centered: true,
+                            okText: '确认结单',
+                            cancelText: '再看看',
+                            content: detail
+                              ? `AI 评估完成度为 ${detail.aiCompletionPercent ?? 0}%，确认后需求将进入「已完成」。`
+                              : undefined,
+                            onOk: async () => {
+                              if (requirementId == null) return;
+                              await requirementApi.confirmAiComplete(requirementId);
+                              message.success('已确认 AI 评估结果并结单');
+                              await refreshAll();
+                            },
+                          });
+                        }}
+                      >
+                        {label}
+                      </Button>
+                    );
+                  }
                   if (SIMPLE_ACTIONS.includes(action)) {
                     return (
-                      <Popconfirm
+                      <Button
                         key={action}
-                        title={`确认${label}？`}
-                        onConfirm={() => void runSimpleAction(action)}
+                        {...common}
+                        onClick={() => {
+                          modal.confirm({
+                            title: `确认${label}？`,
+                            centered: true,
+                            okText: '确认',
+                            cancelText: '取消',
+                            okButtonProps: { danger: DANGER_ACTIONS.has(action) },
+                            onOk: () => runSimpleAction(action),
+                          });
+                        }}
                       >
-                        <Button {...common}>{label}</Button>
-                      </Popconfirm>
+                        {label}
+                      </Button>
                     );
                   }
                   if (action === 'EDIT') {
@@ -573,6 +703,60 @@ export default function RequirementDetailDrawer({ open, requirementId, onClose, 
                       <div className="pre-block">{detail.description || '（未填写）'}</div>
                       <div className="detail-section-title">验收标准</div>
                       <div className="pre-block">{detail.acceptanceCriteria || '（未填写）'}</div>
+                      <div className="detail-section-title">任务层级</div>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 12.5 }}>
+                        <div>
+                          上级任务：{detail.parentRequirementId
+                            ? <span>#{detail.parentRequirementId} {detail.parentRequirementTitle ?? ''}</span>
+                            : <span className="muted">无（顶层任务）</span>}
+                        </div>
+                        <div>
+                          下级任务：{detail.childRequirementCount > 0
+                            ? <span>已完成 {detail.completedChildRequirementCount} / {detail.childRequirementCount}（主任务需全部子任务完成后才能结束）</span>
+                            : <span className="muted">无</span>}
+                        </div>
+                      </div>
+                      <div className="detail-section-title">AI 完成度评估与交付材料</div>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 8, fontSize: 12.5 }}>
+                        <div>
+                          自动关闭：{detail.autoCloseOnAiComplete
+                            ? '已开启（AI 评估达标后通知开发者确认结单）'
+                            : <span className="muted">未开启</span>}
+                        </div>
+                        {detail.aiEvaluationStatus ? (
+                          <>
+                            <div>
+                              AI 评估状态：{detail.aiEvaluationStatus === 'COMPLETED'
+                                ? `已完成（${detail.aiCompletionPercent ?? 0}%）`
+                                : detail.aiEvaluationStatus === 'UNAVAILABLE'
+                                  ? '待接入（代码仓库 / AI 接口尚未对接）'
+                                  : detail.aiEvaluationStatus}
+                              {detail.aiEvaluatedAt ? ` · ${formatDateTime(detail.aiEvaluatedAt)}` : ''}
+                            </div>
+                            {detail.aiCompletionPercent != null && (
+                              <Progress percent={detail.aiCompletionPercent} size="small" />
+                            )}
+                            {detail.aiEvaluationSummary && (
+                              <div className="pre-block">{detail.aiEvaluationSummary}</div>
+                            )}
+                            {detail.aiConfirmPending && (
+                              <Alert
+                                type="info"
+                                showIcon
+                                title="AI 评估已完成，等待开发者确认后更改状态"
+                              />
+                            )}
+                          </>
+                        ) : (
+                          <div className="muted">尚未进行 AI 完成度评估，开发者提交验收材料后自动触发。</div>
+                        )}
+                        {detail.materialNote && (
+                          <div className="pre-block">开发者交付说明：{detail.materialNote}</div>
+                        )}
+                        {(detail.deliveryAttachments?.length ?? 0) > 0 && (
+                          <AttachmentList attachments={detail.deliveryAttachments} emptyText="" />
+                        )}
+                      </div>
                       <div className="detail-section-title">需求附件</div>
                       <AttachmentList attachments={detail.attachments ?? []} emptyText="暂无需求附件" />
                     </>
@@ -953,6 +1137,7 @@ export default function RequirementDetailDrawer({ open, requirementId, onClose, 
         okText="确认"
         cancelText="取消"
         confirmLoading={dialogSubmitting}
+        centered
         okButtonProps={{ danger: dialog?.kind === 'accept' && dialog.conclusion === 'REWORK' }}
         destroyOnHidden
       >
@@ -1063,6 +1248,50 @@ export default function RequirementDetailDrawer({ open, requirementId, onClose, 
                   <InputNumber min={0.25} max={9999} step={0.25} precision={2} style={{ width: '100%' }} />
                 </Form.Item>
               </Space>
+            </>
+          )}
+
+          {dialog?.kind === 'submitAcceptance' && (
+            <>
+              <Alert
+                type="info"
+                showIcon
+                style={{ marginBottom: 12 }}
+                title="上传代码、截图、文档等交付材料，系统将结合关联代码仓库调用 AI 判定完成度（代码仓库与 AI 接口暂为 TODO 占位）。"
+              />
+              <Form.Item name="materialNote" label="交付说明">
+                <TextArea rows={3} maxLength={2000} placeholder="说明完成了哪些内容、交付物位置与验收方式" />
+              </Form.Item>
+              <Form.Item label="交付材料（代码、截图、文档等）" style={{ marginBottom: 4 }}>
+                <AttachmentPicker
+                  files={materialFiles}
+                  onChange={setMaterialFiles}
+                  disabled={dialogSubmitting}
+                  hint="支持图片/常用文档，单个不超过 20MB，最多 10 个；提交后用于 AI 完成度评估与人工验收"
+                />
+              </Form.Item>
+            </>
+          )}
+
+          {dialog?.kind === 'manualClose' && (
+            <>
+              <Alert
+                type="warning"
+                showIcon
+                style={{ marginBottom: 12 }}
+                title="主动关闭后需求将进入「已完成」。请填写关闭描述，或上传交付附件（至少填写一项）；主任务存在未完成的下级任务时无法关闭。"
+              />
+              <Form.Item name="closeNote" label="关闭描述">
+                <TextArea rows={3} maxLength={2000} placeholder="说明关闭原因、完成情况或交付物位置" />
+              </Form.Item>
+              <Form.Item label="附件（图片、文档等）" style={{ marginBottom: 4 }}>
+                <AttachmentPicker
+                  files={manualCloseFiles}
+                  onChange={setManualCloseFiles}
+                  disabled={dialogSubmitting}
+                  hint="支持图片/常用文档，单个不超过 20MB，最多 10 个；与关闭描述至少填写一项"
+                />
+              </Form.Item>
             </>
           )}
 

@@ -23,6 +23,7 @@ import { describeError } from '../api/http';
 import type {
   EmployeeResponse,
   ProjectDetailResponse,
+  ProjectGroupResponse,
   ProjectMemberResponse,
   ProjectResponse,
   ProjectRole,
@@ -61,6 +62,7 @@ export default function ProjectsPage() {
   const [dialog, setDialog] = useState<Dialog>(null);
   const [dialogFiles, setDialogFiles] = useState<File[]>([]);
   const [employees, setEmployees] = useState<EmployeeResponse[]>([]);
+  const [projectGroups, setProjectGroups] = useState<ProjectGroupResponse[]>([]);
   const [saving, setSaving] = useState(false);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
@@ -102,10 +104,19 @@ export default function ProjectsPage() {
     }
   }, []);
 
+  const loadProjectGroups = useCallback(async () => {
+    try {
+      setProjectGroups(await identityApi.projectGroups());
+    } catch {
+      setProjectGroups([]);
+    }
+  }, []);
+
   useEffect(() => {
     void loadProjects();
     void loadEmployees();
-  }, [loadProjects, loadEmployees, version]);
+    void loadProjectGroups();
+  }, [loadProjects, loadEmployees, loadProjectGroups, version]);
 
   const openDetail = (id: number) => {
     setDetailId(id);
@@ -141,7 +152,7 @@ export default function ProjectsPage() {
     form.resetFields();
     setDialogFiles([]);
     if (dialog.kind === 'edit' && detail) {
-      form.setFieldsValue({ name: detail.name, description: detail.description });
+      form.setFieldsValue({ name: detail.name, description: detail.description, projectGroupId: detail.projectGroupId });
     }
     if (dialog.kind === 'addMember') {
       form.setFieldsValue({ role: 'EXECUTOR' });
@@ -169,6 +180,7 @@ export default function ProjectsPage() {
           code: values.code,
           name: values.name,
           description: values.description,
+          projectGroupId: values.projectGroupId ?? null,
           initialAdminId: values.initialAdminId,
           attachmentIds,
         });
@@ -181,6 +193,7 @@ export default function ProjectsPage() {
         const updated = await projectApi.update(detail.id, {
           name: values.name,
           description: values.description,
+          projectGroupId: values.projectGroupId ?? null,
           attachmentIds,
         });
         setDetail(updated);
@@ -281,6 +294,12 @@ export default function ProjectsPage() {
               ),
             },
             {
+              title: '项目组',
+              dataIndex: 'projectGroupName',
+              width: 120,
+              render: (value: string | null) => value || <span className="muted">—</span>,
+            },
+            {
               title: '我的角色',
               dataIndex: 'myRole',
               width: 120,
@@ -379,6 +398,9 @@ export default function ProjectsPage() {
                 <ProjectRoleTag role={detail.myRole} />
               </Descriptions.Item>
               <Descriptions.Item label="成员管理权限">{detail.canManageMembers ? '可管理' : '只读'}</Descriptions.Item>
+              <Descriptions.Item label="所属项目组" span={2}>
+                {detail.projectGroupName || <span className="muted">未归属项目组</span>}
+              </Descriptions.Item>
               <Descriptions.Item label="创建时间">{formatDateTime(detail.createdAt)}</Descriptions.Item>
               <Descriptions.Item label="更新时间">{formatDateTime(detail.updatedAt)}</Descriptions.Item>
               <Descriptions.Item label="项目描述" span={2}>
@@ -512,6 +534,15 @@ export default function ProjectsPage() {
               <Form.Item name="description" label="项目描述">
                 <TextArea rows={3} maxLength={2000} />
               </Form.Item>
+              <Form.Item name="projectGroupId" label="所属项目组（可选）">
+                <Select
+                  allowClear
+                  showSearch
+                  optionFilterProp="label"
+                  placeholder="可不选择；选择后项目归属该树形项目组"
+                  options={projectGroups.map((g) => ({ value: g.id, label: `${g.name}（${g.memberCount} 人）` }))}
+                />
+              </Form.Item>
               <Form.Item name="initialAdminId" label="初始项目管理员" rules={[{ required: true, message: '请选择初始项目管理员' }]}>
                 <Select
                   showSearch
@@ -549,6 +580,15 @@ export default function ProjectsPage() {
               </Form.Item>
               <Form.Item name="description" label="项目描述">
                 <TextArea rows={3} maxLength={2000} />
+              </Form.Item>
+              <Form.Item name="projectGroupId" label="所属项目组（可选）">
+                <Select
+                  allowClear
+                  showSearch
+                  optionFilterProp="label"
+                  placeholder="可不选择；选择后项目归属该树形项目组"
+                  options={projectGroups.map((g) => ({ value: g.id, label: `${g.name}（${g.memberCount} 人）` }))}
+                />
               </Form.Item>
               {(detail?.attachments ?? []).length > 0 && (
                 <Form.Item label={`已上传项目附件（${detail?.attachments.length}）`}>

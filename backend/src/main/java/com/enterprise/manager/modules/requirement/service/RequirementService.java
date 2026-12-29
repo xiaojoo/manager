@@ -6,6 +6,7 @@ import com.enterprise.manager.common.exception.ConflictException;
 import com.enterprise.manager.common.exception.ForbiddenException;
 import com.enterprise.manager.common.exception.NotFoundException;
 import com.enterprise.manager.modules.attachment.api.AttachmentApi;
+import com.enterprise.manager.modules.attachment.api.AttachmentResponse;
 import com.enterprise.manager.modules.audit.api.AuditEntry;
 import com.enterprise.manager.modules.audit.api.AuditRecorder;
 import com.enterprise.manager.modules.identity.api.EmployeeRef;
@@ -24,8 +25,11 @@ import com.enterprise.manager.modules.requirement.dto.LogProgressRequest;
 import com.enterprise.manager.modules.requirement.dto.ReasonRequest;
 import com.enterprise.manager.modules.requirement.dto.RequirementAction;
 import com.enterprise.manager.modules.requirement.dto.RequirementActivityResponse;
+import com.enterprise.manager.modules.requirement.dto.RequirementClaimRequest;
 import com.enterprise.manager.modules.requirement.dto.RequirementCommentResponse;
 import com.enterprise.manager.modules.requirement.dto.RequirementDetailResponse;
+import com.enterprise.manager.modules.requirement.dto.RequirementManualCloseRequest;
+import com.enterprise.manager.modules.requirement.dto.RequirementSubmitAcceptanceRequest;
 import com.enterprise.manager.modules.requirement.dto.RequirementSummaryResponse;
 import com.enterprise.manager.modules.requirement.dto.TransferRequirementRequest;
 import com.enterprise.manager.modules.requirement.dto.UpdateRequirementRequest;
@@ -35,6 +39,8 @@ import com.enterprise.manager.modules.requirement.entity.RequirementComment;
 import com.enterprise.manager.modules.requirement.enums.ActivityType;
 import com.enterprise.manager.modules.requirement.enums.RequirementPriority;
 import com.enterprise.manager.modules.requirement.enums.RequirementStatus;
+import com.enterprise.manager.modules.requirement.integration.AiCompletionClient;
+import com.enterprise.manager.modules.requirement.integration.CodeRepositoryClient;
 import com.enterprise.manager.modules.requirement.repository.RequirementActivityRepository;
 import com.enterprise.manager.modules.requirement.repository.RequirementCommentRepository;
 import com.enterprise.manager.modules.requirement.repository.RequirementRepository;
@@ -71,6 +77,7 @@ public class RequirementService implements RequirementCommandApi {
             "id", "createdAt", "updatedAt", "dueDate", "priority", "status", "title");
     private static final int MAX_AMOUNT_SCALE = 2;
     private static final BigDecimal MAX_SPENT_HOURS = new BigDecimal("999999.99");
+    private static final int AI_COMPLETE_THRESHOLD = 80;
 
     private final RequirementRepository requirementRepository;
     private final RequirementCommentRepository commentRepository;
@@ -80,6 +87,8 @@ public class RequirementService implements RequirementCommandApi {
     private final AuditRecorder auditRecorder;
     private final ApplicationEventPublisher eventPublisher;
     private final AttachmentApi attachmentApi;
+    private final CodeRepositoryClient codeRepositoryClient;
+    private final AiCompletionClient aiCompletionClient;
 
     public RequirementService(RequirementRepository requirementRepository,
                               RequirementCommentRepository commentRepository,
@@ -88,7 +97,9 @@ public class RequirementService implements RequirementCommandApi {
                               IdentityQueryApi identityQueryApi,
                               AuditRecorder auditRecorder,
                               ApplicationEventPublisher eventPublisher,
-                              AttachmentApi attachmentApi) {
+                              AttachmentApi attachmentApi,
+                              CodeRepositoryClient codeRepositoryClient,
+                              AiCompletionClient aiCompletionClient) {
         this.requirementRepository = requirementRepository;
         this.commentRepository = commentRepository;
         this.activityRepository = activityRepository;
@@ -97,6 +108,8 @@ public class RequirementService implements RequirementCommandApi {
         this.auditRecorder = auditRecorder;
         this.eventPublisher = eventPublisher;
         this.attachmentApi = attachmentApi;
+        this.codeRepositoryClient = codeRepositoryClient;
+        this.aiCompletionClient = aiCompletionClient;
     }
 
     // ------------------------------------------------------------------ 查询
@@ -107,7 +120,25 @@ public class RequirementService implements RequirementCommandApi {
                                                          RequirementPriority priority, Long assigneeId,
                                                          Long requesterId, String keyword, Boolean overdue,
                                                          Boolean unassigned, int page, int size, String sort) {
-        Set<Long> visibleProjectIds = projectAccessApi.findVisibleProjectIds(actor.employeeId(), actor.platformRoles());
+        return search(actor, null, projectId, statuses, priority, assigneeId, requesterId, keyword, overdue,
+                unassigned, page, size, sort);
+    }
+
+    @Transactional(readOnly = true)
+    public PageResult<RequirementSummaryResponse> search(CurrentUser actor, String viewUserNo, Long projectId,
+                                                         List<RequirementStatus> statuses,
+                                                         RequirementPriority priority, Long assigneeId,
+                                                         Long requesterId, String keyword, Boolean overdue,
+                                                         Boolean unassigned, int page, int size, String sort) {
+        CurrentUser scopeActor = resolveViewActor(actor, viewUserNo);
+        Set<Long> visibleProjectIds = projectAccessApi.findVisibleProjectIds(scopeActor.employeeId(),
+                scopeActor.platformRoles());
+        if (!scopeActor.employeeId().equals(actor.employeeId())) {
+            // 查看他人信息时只能查看双方共同项目组（共同可见项目）下的需求
+            Set<Long> loginVisibleIds = projectAccessApi.findVisibleProjectIds(actor.employeeId(),
+                    actor.platformRoles());
+            visibleProjectIds.retainAll(loginVisibleIds);
+        }
         if (projectId != null && !visibleProjectIds.contains(projectId)) {
             throw new ForbiddenException("无权查看该项目下的需求");
         }
@@ -171,15 +202,33 @@ public class RequirementService implements RequirementCommandApi {
 
     @Transactional(readOnly = true)
     public RequirementDetailResponse get(Long id, CurrentUser actor) {
+        return get(id, null, actor);
+    }
+
+    @Transactional(readOnly = true)
+    public RequirementDetailResponse get(Long id, String viewUserNo, CurrentUser actor) {
         Requirement requirement = requireRequirement(id);
-        requireReadable(requirement, actor);
+        requireSharedReadable(requirement, actor, viewUserNo);
         return toDetail(requirement, actor);
+    }
+
+    private void requireSharedReadable(Requirement requirement, CurrentUser actor, String viewUserNo) {
+        CurrentUser scopeActor = resolveViewActor(actor, viewUserNo);
+        requireReadable(requirement, scopeActor);
+        if (!scopeActor.employeeId().equals(actor.employeeId())) {
+            requireReadable(requirement, actor);
+        }
     }
 
     @Transactional(readOnly = true)
     public List<RequirementCommentResponse> listComments(Long id, CurrentUser actor) {
+        return listComments(id, null, actor);
+    }
+
+    @Transactional(readOnly = true)
+    public List<RequirementCommentResponse> listComments(Long id, String viewUserNo, CurrentUser actor) {
         Requirement requirement = requireRequirement(id);
-        requireReadable(requirement, actor);
+        requireSharedReadable(requirement, actor, viewUserNo);
         List<RequirementComment> comments = commentRepository.findByRequirementIdOrderByIdAsc(id);
         Set<Long> authorIds = new HashSet<>();
         comments.forEach(c -> authorIds.add(c.getAuthorId()));
@@ -192,8 +241,13 @@ public class RequirementService implements RequirementCommandApi {
 
     @Transactional(readOnly = true)
     public List<RequirementActivityResponse> listActivities(Long id, CurrentUser actor) {
+        return listActivities(id, null, actor);
+    }
+
+    @Transactional(readOnly = true)
+    public List<RequirementActivityResponse> listActivities(Long id, String viewUserNo, CurrentUser actor) {
         Requirement requirement = requireRequirement(id);
-        requireReadable(requirement, actor);
+        requireSharedReadable(requirement, actor, viewUserNo);
         List<RequirementActivity> activities = activityRepository.findByRequirementIdOrderByIdDesc(id);
         Set<Long> actorIds = new HashSet<>();
         activities.forEach(a -> actorIds.add(a.getActorId()));
@@ -203,6 +257,21 @@ public class RequirementService implements RequirementCommandApi {
                         nameOf(people, a.getActorId()), a.getActivityType(), a.getFromStatus(), a.getToStatus(),
                         a.getDetail(), a.getCreatedAt()))
                 .toList();
+    }
+
+    /** 右上角查看/筛选身份仅影响只读可见范围，写操作始终以登录账号 actor 为准。 */
+    private CurrentUser resolveViewActor(CurrentUser actor, String viewUserNo) {
+        if (viewUserNo == null || viewUserNo.isBlank()) {
+            return actor;
+        }
+        String normalized = viewUserNo.trim().toUpperCase(Locale.ROOT);
+        if (normalized.equals(actor.employeeNo())) {
+            return actor;
+        }
+        return identityQueryApi.findByEmployeeNo(normalized)
+                .filter(EmployeeRef::active)
+                .map(ref -> new CurrentUser(ref.id(), ref.employeeNo(), ref.name(), ref.platformRoles()))
+                .orElse(actor);
     }
 
     // ------------------------------------------------------------------ 创建与编辑
@@ -223,6 +292,13 @@ public class RequirementService implements RequirementCommandApi {
         requirement.setBusinessOwnerId(request.businessOwnerId());
         requirement.setDueDate(request.dueDate());
         requirement.setAcceptanceCriteria(trimToNull(request.acceptanceCriteria()));
+        if (request.parentRequirementId() != null) {
+            Requirement parent = requireRequirement(request.parentRequirementId());
+            if (!parent.getProjectId().equals(project.id())) {
+                throw new BadRequestException("上级任务必须属于同一项目");
+            }
+            requirement.setParentId(parent.getId());
+        }
         requirement = requirementRepository.save(requirement);
         int attachmentCount = request.attachmentIds() == null ? 0 : new LinkedHashSet<>(request.attachmentIds()).size();
         attachmentApi.bindToRequirement(request.attachmentIds(), requirement.getId(), project.id(), actor.employeeId());
@@ -257,6 +333,24 @@ public class RequirementService implements RequirementCommandApi {
         requirement.setBusinessOwnerId(request.businessOwnerId());
         requirement.setDueDate(request.dueDate());
         requirement.setAcceptanceCriteria(trimToNull(request.acceptanceCriteria()));
+        if (request.parentRequirementId() != null) {
+            if (request.parentRequirementId().equals(id)) {
+                throw new BadRequestException("需求不能作为自己的上级任务");
+            }
+            Requirement parent = requireRequirement(request.parentRequirementId());
+            if (!parent.getProjectId().equals(requirement.getProjectId())) {
+                throw new BadRequestException("上级任务必须属于同一项目");
+            }
+            Requirement cursor = parent;
+            int guard = 0;
+            while (cursor != null && cursor.getParentId() != null && guard++ < 100) {
+                if (cursor.getParentId().equals(id)) {
+                    throw new BadRequestException("不能将下级任务设置为上级任务");
+                }
+                cursor = requireRequirement(cursor.getParentId());
+            }
+            requirement.setParentId(parent.getId());
+        }
         activityRepository.save(new RequirementActivity(id, actor.employeeId(), ActivityType.UPDATED,
                 requirement.getStatus(), requirement.getStatus(), "更新需求内容"));
         audit(actor, "REQUIREMENT_UPDATED", requirement, "更新需求「" + abbreviate(requirement.getTitle(), 80) + "」",
@@ -403,7 +497,7 @@ public class RequirementService implements RequirementCommandApi {
 
     /** 原子领取：只有待领取且无负责人时才能成功，多人并发时仅一人成功。 */
     @Transactional
-    public RequirementDetailResponse claim(Long id, CurrentUser actor) {
+    public RequirementDetailResponse claim(Long id, RequirementClaimRequest request, CurrentUser actor) {
         Requirement req = requireRequirement(id);
         ProjectRole role = requireMembership(req, actor);
         if (role != ProjectRole.EXECUTOR) {
@@ -424,14 +518,19 @@ public class RequirementService implements RequirementCommandApi {
             throw new ConflictException("需求已被他人领取，请刷新后重试");
         }
         Requirement claimed = requireRequirement(id);
+        boolean autoClose = request != null && request.autoCloseOnAiComplete();
+        claimed.setAutoCloseOnAiComplete(autoClose);
+        requirementRepository.save(claimed);
         activityRepository.save(new RequirementActivity(id, actor.employeeId(), ActivityType.CLAIMED,
-                RequirementStatus.OPEN, RequirementStatus.IN_PROGRESS, "原子领取成功，状态：待领取 → 进行中"));
+                RequirementStatus.OPEN, RequirementStatus.IN_PROGRESS,
+                "原子领取成功，状态：待领取 → 进行中" + (autoClose ? "；已勾选 AI 评估完成后自动关闭" : "")));
         audit(actor, "REQUIREMENT_CLAIMED", claimed, "原子领取需求「" + abbreviate(claimed.getTitle(), 80) + "」",
                 "status=OPEN, assigneeId=null",
-                "status=IN_PROGRESS, assigneeId=" + actor.employeeId(), null);
+                "status=IN_PROGRESS, assigneeId=" + actor.employeeId() + ", autoCloseOnAiComplete=" + autoClose,
+                null);
         publish(RequirementLifecycleType.CLAIMED, claimed, actor,
                 union(requesterAndOwner(claimed), leadIds(claimed.getProjectId())),
-                "已由 " + actor.name() + " 领取");
+                "已由 " + actor.name() + " 领取" + (autoClose ? "，AI 评估完成后将通知确认自动关闭" : ""));
         return toDetail(claimed, actor);
     }
 
@@ -493,7 +592,8 @@ public class RequirementService implements RequirementCommandApi {
     }
 
     @Transactional
-    public RequirementDetailResponse submitAcceptance(Long id, CurrentUser actor) {
+    public RequirementDetailResponse submitAcceptance(Long id, RequirementSubmitAcceptanceRequest request,
+                                                      CurrentUser actor) {
         Requirement req = requireRequirement(id);
         requireMembership(req, actor);
         RequirementStatus st = req.getStatus();
@@ -503,14 +603,148 @@ public class RequirementService implements RequirementCommandApi {
         if (!WorkflowPolicy.isAssignee(req, actor.employeeId())) {
             throw new ForbiddenException("仅当前执行人可提交验收");
         }
+        Instant now = Instant.now();
+        String materialNote = request == null ? null : trimToNull(request.note());
+        if (request != null) {
+            attachmentApi.bindToRequirementDelivery(request.attachmentIds(), id, req.getProjectId(), actor.employeeId());
+        }
+        req.setMaterialNote(materialNote);
+        req.setMaterialsSubmittedAt(now);
         transition(req, RequirementStatus.IN_REVIEW, actor, ActivityType.STATUS_CHANGED, "提交验收", "提交验收",
-                st, "提交验收需求「" + abbreviate(req.getTitle(), 80) + "」", null);
+                st, "提交验收需求「" + abbreviate(req.getTitle(), 80) + "」",
+                materialNote == null ? null : abbreviate(materialNote, 200));
         Set<Long> recipients = union(
                 new LinkedHashSet<>(projectAccessApi.findActiveMemberIds(req.getProjectId(),
                         ProjectRole.ACCEPTOR, ProjectRole.PROJECT_ADMIN, ProjectRole.PROJECT_MANAGER)),
                 requesterAndOwner(req));
-        publish(RequirementLifecycleType.SUBMITTED_FOR_ACCEPTANCE, req, actor, recipients, "已提交验收，等待验收人确认");
+        publish(RequirementLifecycleType.SUBMITTED_FOR_ACCEPTANCE, req, actor, recipients,
+                "已提交验收材料，等待验收人确认");
+        evaluateAiCompletion(req, actor);
         return toDetail(req, actor);
+    }
+
+    /** 开发者确认 AI 评估结果并结单（仅勾选自动关闭且 AI 评估已达标后可见）。 */
+    @Transactional
+    public RequirementDetailResponse confirmAiComplete(Long id, CurrentUser actor) {
+        Requirement req = requireRequirement(id);
+        requireMembership(req, actor);
+        if (!WorkflowPolicy.isAssignee(req, actor.employeeId())) {
+            throw new ForbiddenException("仅当前执行人可确认 AI 评估结果");
+        }
+        if (req.getStatus() != RequirementStatus.IN_REVIEW) {
+            throw new ConflictException("仅待验收状态的需求可确认结单");
+        }
+        if (!req.isAiConfirmPending()) {
+            throw new ConflictException("当前没有待确认的 AI 评估结果");
+        }
+        ensureChildrenCompleted(req);
+        Instant now = Instant.now();
+        req.setStatus(RequirementStatus.DONE);
+        req.setCompletedAt(now);
+        req.setAiConfirmPending(false);
+        req.setAiConfirmedAt(now);
+        req.setHoldPreviousStatus(null);
+        activityRepository.save(new RequirementActivity(id, actor.employeeId(), ActivityType.STATUS_CHANGED,
+                RequirementStatus.IN_REVIEW, RequirementStatus.DONE, "确认 AI 完成度评估结果并结单"));
+        audit(actor, "REQUIREMENT_AI_CONFIRMED_DONE", req, "确认 AI 评估结果并完成需求「"
+                + abbreviate(req.getTitle(), 80) + "」", "status=IN_REVIEW",
+                "status=DONE, completedAt=" + now, null);
+        publish(RequirementLifecycleType.ACCEPTED_DONE, req, actor,
+                union(singleton(req.getAssigneeId()), requesterAndOwner(req), singleton(req.getBusinessOwnerId())),
+                "开发者已确认 AI 评估结果，需求完成");
+        return toDetail(req, actor);
+    }
+
+    /** 兼容旧调用：不勾选自动关闭。 */
+    public RequirementDetailResponse claim(Long id, CurrentUser actor) {
+        return claim(id, null, actor);
+    }
+
+    public RequirementDetailResponse submitAcceptance(Long id, CurrentUser actor) {
+        return submitAcceptance(id, null, actor);
+    }
+
+    /** 开发者主动关闭需求：必须填写描述或上传附件，且主任务需全部子任务已完成。 */
+    @Transactional
+    public RequirementDetailResponse manualClose(Long id, RequirementManualCloseRequest request, CurrentUser actor) {
+        Requirement req = requireRequirement(id);
+        requireMembership(req, actor);
+        if (!WorkflowPolicy.isAssignee(req, actor.employeeId())) {
+            throw new ForbiddenException("仅当前执行人可主动关闭需求");
+        }
+        RequirementStatus st = req.getStatus();
+        if (st != RequirementStatus.IN_PROGRESS && st != RequirementStatus.REWORK && st != RequirementStatus.IN_REVIEW) {
+            throw new ConflictException("仅进行中、返工或待验收状态的需求可主动关闭");
+        }
+        String note = request == null ? null : trimToNull(request.note());
+        List<Long> attachmentIds = request == null || request.attachmentIds() == null
+                ? List.of()
+                : request.attachmentIds().stream().filter(java.util.Objects::nonNull).toList();
+        if (note == null && attachmentIds.isEmpty()) {
+            throw new BadRequestException("主动关闭需填写描述或上传附件");
+        }
+        ensureChildrenCompleted(req);
+        if (!attachmentIds.isEmpty()) {
+            attachmentApi.bindToRequirementDelivery(attachmentIds, id, req.getProjectId(), actor.employeeId());
+        }
+        Instant now = Instant.now();
+        if (note != null) {
+            req.setMaterialNote(note);
+        }
+        req.setMaterialsSubmittedAt(now);
+        req.setStatus(RequirementStatus.DONE);
+        req.setCompletedAt(now);
+        req.setAiConfirmPending(false);
+        req.setHoldPreviousStatus(null);
+        String detail = "主动关闭需求" + (note == null ? "（上传附件）" : "：" + abbreviate(note, 200));
+        activityRepository.save(new RequirementActivity(id, actor.employeeId(), ActivityType.STATUS_CHANGED,
+                st, RequirementStatus.DONE, detail));
+        audit(actor, "REQUIREMENT_MANUALLY_CLOSED", req, "主动关闭需求「" + abbreviate(req.getTitle(), 80) + "」",
+                "status=" + st, "status=DONE, completedAt=" + now, note);
+        publish(RequirementLifecycleType.ACCEPTED_DONE, req, actor,
+                union(singleton(req.getAssigneeId()), requesterAndOwner(req), singleton(req.getBusinessOwnerId())),
+                note == null ? "开发者已主动关闭需求并上传附件" : "开发者已主动关闭需求：" + note);
+        return toDetail(req, actor);
+    }
+
+    private void evaluateAiCompletion(Requirement req, CurrentUser actor) {
+        List<AttachmentResponse> materials = attachmentApi.listForRequirementDelivery(req.getId());
+        CodeRepositoryClient.CodeRepositorySnapshot snapshot = codeRepositoryClient
+                .fetchRequirementCode(req.getId(), req.getProjectId()).orElse(null);
+        AiCompletionClient.AiCompletionCommand command = new AiCompletionClient.AiCompletionCommand(
+                req.getId(), req.getProjectId(), req.getTitle(), req.getDescription(), req.getAcceptanceCriteria(),
+                req.getMaterialNote(), materials.stream().map(AttachmentResponse::originalName).toList(), snapshot);
+        AiCompletionClient.AiCompletionResult result = aiCompletionClient.evaluate(command);
+        Instant now = Instant.now();
+        req.setAiEvaluationStatus(result.status().name());
+        req.setAiEvaluatedAt(now);
+        req.setAiEvaluationSummary(result.summary());
+        if (result.status() == AiCompletionClient.AiCompletionResult.Status.COMPLETED) {
+            int percent = Math.max(0, Math.min(100, result.completionPercent()));
+            req.setAiCompletionPercent(percent);
+            activityRepository.save(new RequirementActivity(req.getId(), actor.employeeId(),
+                    ActivityType.PROGRESS_UPDATED, req.getStatus(), req.getStatus(),
+                    "AI 完成度评估：" + percent + "%" + (result.summary() == null ? "" : "，" + abbreviate(result.summary(), 200))));
+            if (req.isAutoCloseOnAiComplete() && percent >= AI_COMPLETE_THRESHOLD) {
+                req.setAiConfirmPending(true);
+                publish(RequirementLifecycleType.AI_EVALUATED, req, actor, singleton(req.getAssigneeId()),
+                        "AI 已根据交付材料评估完成度 " + percent + "%，请确认是否结单");
+            }
+        } else {
+            req.setAiCompletionPercent(null);
+            req.setAiConfirmPending(false);
+        }
+    }
+
+    private void ensureChildrenCompleted(Requirement req) {
+        List<Requirement> children = requirementRepository.findByParentIdOrderByIdAsc(req.getId());
+        List<Requirement> pending = children.stream()
+                .filter(child -> child.getStatus() != RequirementStatus.DONE)
+                .toList();
+        if (!pending.isEmpty()) {
+            throw new ConflictException("主任务仍有 " + pending.size() + " 个下级任务未完成（共 "
+                    + children.size() + " 个），全部子任务完成后才能结束主任务");
+        }
     }
 
     @Transactional
@@ -625,6 +859,7 @@ public class RequirementService implements RequirementCommandApi {
         String text = reason == null || reason.isBlank() ? null : reason.trim();
         Instant now = Instant.now();
         if (passed) {
+            ensureChildrenCompleted(req);
             req.setStatus(RequirementStatus.DONE);
             req.setCompletedAt(now);
             req.setHoldPreviousStatus(null);
@@ -819,6 +1054,7 @@ public class RequirementService implements RequirementCommandApi {
         return new RequirementSummaryResponse(
                 r.getId(), r.getProjectId(),
                 project == null ? null : project.code(), project == null ? null : project.name(),
+                project == null ? null : project.projectGroupName(),
                 r.getTitle(), r.getRequirementType(), r.getPriority(), r.getStatus(),
                 r.getRequesterId(), nameOf(people, r.getRequesterId()),
                 r.getBusinessOwnerId(), nameOf(people, r.getBusinessOwnerId()),
@@ -837,6 +1073,9 @@ public class RequirementService implements RequirementCommandApi {
         Map<Long, EmployeeRef> people = identityQueryApi.findAllById(ids);
         ProjectRole role = projectAccessApi.findActiveRole(r.getProjectId(), actor.employeeId()).orElse(null);
         List<RequirementAction> actions = WorkflowPolicy.allowedActions(r, actor, role);
+        Requirement parent = r.getParentId() == null ? null : requirementRepository.findById(r.getParentId()).orElse(null);
+        List<Requirement> children = requirementRepository.findByParentIdOrderByIdAsc(r.getId());
+        int completedChildren = (int) children.stream().filter(child -> child.getStatus() == RequirementStatus.DONE).count();
         return new RequirementDetailResponse(
                 r.getId(), r.getProjectId(), project.code(), project.name(), r.getTitle(), r.getDescription(),
                 r.getRequirementType(), r.getPriority(), r.getStatus(),
@@ -847,7 +1086,13 @@ public class RequirementService implements RequirementCommandApi {
                 r.getSpentHours(), r.getHoldPreviousStatus(), r.getDuplicateOfId(),
                 r.getCreatedBy(), nameOf(people, r.getCreatedBy()),
                 r.getCreatedAt(), r.getUpdatedAt(), r.getSubmittedAt(), r.getStartedAt(), r.getCompletedAt(),
-                actions, attachmentApi.listForRequirement(r.getId()));
+                actions, attachmentApi.listForRequirement(r.getId()),
+                r.getParentId(), parent == null ? null : parent.getTitle(),
+                children.size(), completedChildren,
+                r.isAutoCloseOnAiComplete(), r.getAiCompletionPercent(), r.getAiEvaluationStatus(),
+                r.getAiEvaluationSummary(), r.getAiEvaluatedAt(), r.isAiConfirmPending(), r.getAiConfirmedAt(),
+                r.getMaterialNote(), r.getMaterialsSubmittedAt(),
+                attachmentApi.listForRequirementDelivery(r.getId()));
     }
 
     private static Sort parseSort(String sort) {

@@ -22,6 +22,7 @@ const shotsDir = path.join(here, 'screenshots');
 fs.mkdirSync(shotsDir, { recursive: true });
 
 const stamp = new Date().toISOString().slice(5, 19).replace(/[-:T]/g, '');
+const DOCK_PAGE_SIZE = 5;
 const title = `E2E 冒烟：登录页无障碍优化 ${stamp}`;
 
 const issues = [];
@@ -100,26 +101,29 @@ async function main() {
   };
 
   const confirmPop = async () => {
-    const btn = page.locator('.ant-popconfirm:visible .ant-btn-primary').last();
+    const btn = page.locator('.ant-modal-confirm:visible .ant-btn-primary').last();
     await btn.waitFor({ state: 'visible', timeout: 5000 });
     await btn.click();
   };
 
   const switchUser = async (employeeNo) => {
-    await page.locator('.user-chip .ant-select').click();
-    const option = page
-      .locator('.ant-select-dropdown:not(.ant-select-dropdown-hidden) .ant-select-item-option')
-      .filter({ hasText: ` · ${employeeNo} ·` })
-      .first();
-    await option.waitFor({ state: 'visible', timeout: 8000 });
-    await option.click();
-    // antd v6：已选值在 .ant-select-content（title 悬停时会被清理，改用文本判断）
+    // 登录账号与右上角「查看身份」拆分后，切换操作人需要真正退出并以目标员工重新登录
+    const currentNo = (await page.locator('.user-chip .ant-select-content').first().textContent().catch(() => '')) ?? '';
+    if (currentNo.includes(` · ${employeeNo} ·`)) return;
+    if ((await page.locator('.sider-logout-btn').count()) === 0) {
+      await page.goto(`${BASE}/requirements`, { waitUntil: 'networkidle' });
+    }
+    await page.locator('.sider-logout-btn').click();
+    const loginBtn = page.locator(`[data-login-user="${employeeNo}"]`);
+    await loginBtn.waitFor({ state: 'visible', timeout: 8000 });
+    await loginBtn.click();
+    await page.locator('.sider-logout-btn').waitFor({ state: 'visible', timeout: 10000 });
     await page.waitForFunction(
       (no) => (document.querySelector('.user-chip .ant-select-content')?.textContent ?? '').includes(` · ${no} ·`),
       employeeNo,
       { timeout: 8000 },
     );
-    // 等身份切换后的数据刷新落定
+    // 等登录身份切换后的数据刷新落定
     await page.waitForTimeout(900);
   };
 
@@ -367,7 +371,11 @@ async function main() {
     ok('登记工时 2.5 小时成功');
 
     await drawer().getByRole('button', { name: '提交验收', exact: true }).click();
-    await confirmPop();
+    const materialModal = visibleModal('提交验收材料');
+    await materialModal.waitFor({ state: 'visible' });
+    await materialModal.locator('textarea').fill('E2E：已完成交付并上传材料供 AI 评估');
+    await materialModal.getByRole('button', { name: /确\s*认/ }).click();
+    await materialModal.waitFor({ state: 'hidden' });
     await expectText(drawer(), '待验收');
     ok('提交验收成功，状态变为「待验收」');
   });
@@ -490,7 +498,7 @@ async function main() {
     await expectText(page.locator('.ant-pagination'), '共 2 条项目');
 
     // 表格省略单元格的气泡应贴近该行文字，而不是贴在整个单元格（行高）上方
-    const descCell = page.locator('.ant-table-tbody tr.ant-table-row').filter({ hasText: '企业门户重构' }).first().locator('td').nth(4);
+    const descCell = page.locator('.ant-table-tbody tr.ant-table-row').filter({ hasText: '企业门户重构' }).first().locator('td').nth(5);
     await descCell.hover();
     await page.locator('.app-tooltip').waitFor({ state: 'visible', timeout: 3000 });
     const tooltipGap = await descCell.evaluate((cell) => {
@@ -733,10 +741,27 @@ async function main() {
     ok('重置清除时间筛选，画布与任务表恢复全量');
   });
 
-  await step('管理员：交付概览固定展示 5 条任务且不出现滚动条', async () => {
+  await step('管理员：交付概览分页且展示 5 条无滚动条，可多选任务并切换拓扑', async () => {
+    // 切换到李娜（关联 11 个任务，超过单页 5 条）验证分页
+    await page.locator('.empwrap .hchip').click();
+    await page.locator('.emp-pop .emp-item').filter({ hasText: '李娜' }).click();
+    await expectText(page.locator('.empwrap'), '李娜');
+    await expectText(page.locator('.tablecard .meta'), '个关联任务');
+    const metaText = await page.locator('.tablecard .meta').innerText();
+    const totalTasks = Number((metaText.match(/(\d+)\s*个关联任务/) ?? [])[1] ?? 0);
+    if (totalTasks <= 5) throw new Error(`李娜应关联超过 5 个任务以验证分页，实际 ${totalTasks}`);
+    const pageCount = Math.ceil(totalTasks / DOCK_PAGE_SIZE);
+    const lastPageRows = totalTasks - (pageCount - 1) * DOCK_PAGE_SIZE;
+    await graph.locator('.tcard[data-card="task"]').waitFor({ state: 'visible', timeout: 10000 });
+    if ((await page.locator('.task-overview').count()) !== 0) {
+      throw new Error('拓扑页应直接展示任务拓扑画布，不应再出现并行任务起点总览');
+    }
     const rows = page.locator('.tablecard table.svc tbody tr');
-    const count = await rows.count();
-    if (count !== 5) throw new Error(`交付概览应显示 5 条任务，实际 ${count}`);
+    const pager = page.locator('.dock-pager');
+    const nextBtn = pager.getByRole('button', { name: '下一页' });
+    const prevBtn = pager.getByRole('button', { name: '上一页' });
+    await expectText(pager, `第 1 / ${pageCount} 页`);
+    if (await rows.count() !== DOCK_PAGE_SIZE) throw new Error(`交付概览第一页应显示 ${DOCK_PAGE_SIZE} 条任务，实际 ${await rows.count()}`);
     const metrics = await page.locator('.tablecard .tablescroll').evaluate((el) => {
       const last = el.querySelector('tbody tr:last-child');
       const box = el.getBoundingClientRect();
@@ -753,8 +778,49 @@ async function main() {
       throw new Error(`交付概览不应出现滚动条：${JSON.stringify(metrics)}`);
     }
     if (metrics.lastRowBottom > metrics.boxBottom + 0.5) throw new Error('第 5 行任务应完整显示在表格可视区域内');
-    await shot('10d-workflow-dock-five-rows.png');
-    ok('交付概览固定展示 5 条任务，第 5 行完整可见且表格无滚动条');
+    const rowTitle = async (index) => (await rows.nth(index).locator('.nm').innerText()).trim();
+    const firstTitle = await rowTitle(0);
+    const secondTitle = await rowTitle(1);
+    if (await prevBtn.isDisabled() !== true) throw new Error('第一页时上一页按钮应为禁用状态');
+
+    for (let pageNo = 2; pageNo <= pageCount; pageNo += 1) {
+      const beforeTitle = await rowTitle(0);
+      await nextBtn.click();
+      await expectText(pager, `第 ${pageNo} / ${pageCount} 页`);
+      const expectedRows = pageNo === pageCount ? lastPageRows : DOCK_PAGE_SIZE;
+      if (await rows.count() !== expectedRows) {
+        throw new Error(`交付概览第 ${pageNo} 页应显示 ${expectedRows} 条任务，实际 ${await rows.count()}`);
+      }
+      if ((await rowTitle(0)) === beforeTitle) throw new Error(`翻到第 ${pageNo} 页后任务列表应发生变化`);
+    }
+    if (await nextBtn.isDisabled() !== true) throw new Error('最后一页时下一页按钮应为禁用状态');
+    for (let pageNo = pageCount - 1; pageNo >= 1; pageNo -= 1) {
+      await prevBtn.click();
+      await expectText(pager, `第 ${pageNo} / ${pageCount} 页`);
+    }
+    ok(`交付概览每页 ${DOCK_PAGE_SIZE} 条任务、第 5 行完整可见且表格无滚动条；${totalTasks} 个任务分 ${pageCount} 页可完整翻阅`);
+
+    // 多选：勾选第二种任务后顶部出现已选任务切换条
+    const firstCheck = rows.nth(0).locator('.ck');
+    const secondCheck = rows.nth(1).locator('.ck');
+    if ((await firstCheck.getAttribute('aria-checked')) !== 'true') throw new Error('当前任务在交付概览中应默认勾选');
+    await secondCheck.click();
+    if ((await secondCheck.getAttribute('aria-checked')) !== 'true') throw new Error('点击复选框后任务应保持勾选');
+    if ((await firstCheck.getAttribute('aria-checked')) !== 'true') throw new Error('多选后先前勾选的任务不应被取消');
+    await expectText(page.locator('.selbar'), '已选任务 2');
+    await expectText(page.locator('.selbar'), firstTitle);
+    await expectText(page.locator('.selbar'), secondTitle);
+    await page.locator('.selbar .seltab').nth(1).locator('.stab-main').click();
+    await expectText(graph.locator('.tcard[data-card="task"]'), secondTitle);
+    await expectText(page.locator('.selbar .seltab.on'), secondTitle);
+    await expectText(pager, '第 1 / 3 页');
+    await shot('10d-workflow-dock-pagination.png');
+
+    // 取消当前任务（还剩另一项已选任务）→ 自动切回并收起多选切换条
+    await page.locator('.selbar .seltab').nth(1).locator('.stab-x').click();
+    await expectText(graph.locator('.tcard[data-card="task"]'), firstTitle);
+    if ((await page.locator('.selbar').count()) !== 0) throw new Error('仅剩一个已选任务时不应再显示多选切换条');
+    ok('交付概览支持多选任务，顶部切换条可切换拓扑，取消时自动回退到剩余已选任务');
   });
 
   await step('管理员：需求吞吐悬停色块显示纵向虚线与气泡，移开即隐藏', async () => {
@@ -990,21 +1056,34 @@ async function main() {
         throw new Error(`拓扑树父节点应包含「${rarityLabel}」`);
       }
     }
-    const categoryHead = page.locator('.hall-tree-category-head').first();
+    const categoryWithTasks = page.locator('.hall-tree-category').filter({ has: page.locator('.hall-tree-task') }).first();
+    const categoryHead = categoryWithTasks.locator('.hall-tree-category-head');
+    const categoryExpand = categoryWithTasks.locator('.hall-tree-expand-tasks');
     await categoryHead.waitFor({ state: 'visible', timeout: 5000 });
     await expectText(page.locator('.hall-tree-root'), '任务大厅');
-    const visibleTasks = page.locator('.hall-tree-task:visible');
-    const tasksBeforeCollapse = await visibleTasks.count();
-    await categoryHead.click();
-    await page.waitForTimeout(420);
-    const tasksAfterCollapse = await visibleTasks.count();
-    if (tasksAfterCollapse >= tasksBeforeCollapse) {
-      throw new Error(`折叠类别叶子后悬赏节点应减少：${tasksBeforeCollapse} → ${tasksAfterCollapse}`);
+    const categoryTasks = categoryWithTasks.locator('.hall-tree-task');
+    const tasksBeforeCollapse = await categoryTasks.count();
+    const expandHeightBefore = await categoryExpand.evaluate((el) => Math.round(el.getBoundingClientRect().height));
+    if (tasksBeforeCollapse < 1 || expandHeightBefore < 20) {
+      throw new Error(`类别叶子展开时应展示悬赏节点：${tasksBeforeCollapse} 个，高度 ${expandHeightBefore}`);
     }
     await categoryHead.click();
     await page.waitForTimeout(420);
-    if ((await visibleTasks.count()) !== tasksBeforeCollapse) {
-      throw new Error('再次点击类别叶子应恢复展开悬赏节点');
+    if ((await categoryHead.getAttribute('aria-expanded')) !== 'false') {
+      throw new Error('点击类别叶子后应切换为折叠状态');
+    }
+    const expandHeightAfter = await categoryExpand.evaluate((el) => Math.round(el.getBoundingClientRect().height));
+    if (expandHeightAfter > 1) {
+      throw new Error(`折叠类别叶子后悬赏节点应收起：高度 ${expandHeightBefore} → ${expandHeightAfter}`);
+    }
+    await categoryHead.click();
+    await page.waitForTimeout(420);
+    if ((await categoryHead.getAttribute('aria-expanded')) !== 'true') {
+      throw new Error('再次点击类别叶子应恢复展开');
+    }
+    const expandHeightRestored = await categoryExpand.evaluate((el) => Math.round(el.getBoundingClientRect().height));
+    if (expandHeightRestored < 20) {
+      throw new Error(`再次点击类别叶子应恢复显示悬赏节点：高度 ${expandHeightRestored}`);
     }
     const rankRows = page.locator('.hall-rank-row');
     if ((await rankRows.count()) < 5) {
@@ -1016,7 +1095,9 @@ async function main() {
     await expectText(page.locator('.hall-hero'), '任务大厅');
     await expectText(page.locator('.hall-board'), '天骄榜');
 
-    // 鼠标悬停卡片不应发生位移
+    // 鼠标悬停卡片不应发生位移（先滚动到完全可见，避免 hover 自动滚动干扰测量）
+    await hallCards.first().scrollIntoViewIfNeeded();
+    await page.waitForTimeout(120);
     const firstCardBoxBefore = await hallCards.first().boundingBox();
     await hallCards.first().hover();
     await page.waitForTimeout(220);

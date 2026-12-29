@@ -20,6 +20,18 @@ public interface AttachmentApi {
     /** 将任务大厅交付说明的附件绑定到悬赏任务上（全员可下载）。 */
     void bindToTaskHall(List<Long> attachmentIds, Long taskHallTaskId, Long actorEmployeeId);
 
+    /** 将任务大厅评论附件绑定到评论上（全员可下载）。 */
+    void bindToTaskHallComment(List<Long> attachmentIds, Long taskHallCommentId, Long actorEmployeeId);
+
+    /** 将开发者提交的交付材料（代码包/截图/文档）绑定到需求上。 */
+    void bindToRequirementDelivery(List<Long> attachmentIds, Long requirementId, Long projectId, Long actorEmployeeId);
+
+    /** 查询需求开发者交付材料附件。 */
+    List<AttachmentResponse> listForRequirementDelivery(Long requirementId);
+
+    /** 按评论批量查询评论附件，结果按评论 ID 分组。 */
+    Map<Long, List<AttachmentResponse>> listForTaskHallComments(Collection<Long> taskHallCommentIds);
+
     /** 查询项目资料附件。 */
     List<AttachmentResponse> listForProject(Long projectId);
 

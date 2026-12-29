@@ -89,6 +89,8 @@ export const ACTION_LABEL: Record<RequirementAction, string> = {
   SUBMIT_ACCEPTANCE: '提交验收',
   ACCEPT_PASS: '验收通过',
   ACCEPT_REWORK: '退回返工',
+  CONFIRM_AI_COMPLETE: '确认 AI 评估并结单',
+  CLOSE_MANUALLY: '主动关闭',
   REOPEN: '重新打开',
   CANCEL: '取消需求',
   TRANSFER: '转派需求',
