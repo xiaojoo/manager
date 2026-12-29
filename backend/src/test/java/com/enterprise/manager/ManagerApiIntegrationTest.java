@@ -458,6 +458,9 @@ class ManagerApiIntegrationTest {
         ok(perform(get("/api/topology").param("requirementId", otherId.toString()), DEV)
                 .andExpect(jsonPath("$.data.tasks.length()").value(0)));
         ok(perform(get("/api/topology"), ADMIN).andExpect(jsonPath("$.data.tasks.length()").value(0)));
+        // 仅做过分诊、接池与分派等流程操作的项目经理，不再把他人的任务算作自己的任务
+        ok(perform(get("/api/topology").param("employeeId", pmId.toString()), ADMIN)
+                .andExpect(jsonPath("$.data.tasks.length()").value(0)));
         String result = ok(perform(get("/api/topology").param("employeeId", qaId.toString()), ADMIN)
                 .andExpect(jsonPath("$.data.employee.employeeNo").value(QA))
                 .andExpect(jsonPath("$.data.tasks.length()").value(1))

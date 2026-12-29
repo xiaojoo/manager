@@ -134,7 +134,7 @@
 | GET | `/api/topology/requirements/{id}/code-changes/{changeId}/patch` | 项目内的任务参与者、平台管理员、组织管理员 | 按需读取对应任务与提交的代码差异，`data` 为原始文本。无对应记录时返回 404 |
 | POST | `/api/topology/requirements/{id}/releases` | 项目经理、项目管理员 | `{releaseTag, environment, codeChangeId?, notes?, releasedAt?}`，返回发布 ID |
 
-- 工作流只包含调用人可见项目内该员工实际参与的需求。参与范围包括发起、业务负责、领取、分派或转派、沟通、评估、验收、代码和发布。指定需求时仍应用相同范围。HR 数据来自员工目录操作摘要与 `hr_workflow_events`。
+- 工作流只包含调用人可见项目内该员工本人名下的需求：本人是发起人、业务负责人、当前执行人或曾执行人（分派/转派接收人）、验收人、代码作者。只做过分诊、接受到待领取池、分派他人、评论等流程操作的需求不计入。指定需求时仍应用相同范围。HR 数据来自员工目录操作摘要与 `hr_workflow_events`。
 - `tasks[].participants` 按员工去重并列出兼任角色，`stages` 按时间排列。通过 `key` 与 `recordId` 可定位具体的验收、提交或发布，`releases[].codeChangeId` 对应同任务的 `codeChanges[].id`。任务重开保留历史记录，本轮待发布对应 `RELEASE/pending`。
 - 提交哈希为 7 至 64 位十六进制，同一需求按大小写无关去重。提交状态为 `IN_PROGRESS`、`REVIEW`、`READY` 或 `MERGED`。每次提交提供 1 至 500 个唯一路径和非负增删行数。`patch` 是可选的统一差异文本，最多 262144 个字符。拓扑列表只返回 `hasPatch` 标志。
 - 发布限已验收完成的需求，同一任务、环境及版本唯一。发布时间须晚于或等于本轮完成时间和关联提交时间。两类时间均使用 ISO 8601 带时区时间，省略时使用服务端当前时间。登记人分别作为代码作者、发布人，同事务记录需求审计。

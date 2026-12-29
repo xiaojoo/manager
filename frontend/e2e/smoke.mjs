@@ -742,7 +742,7 @@ async function main() {
   });
 
   await step('管理员：交付概览分页且展示 5 条无滚动条，可多选任务并切换拓扑', async () => {
-    // 切换到李娜（关联 11 个任务，超过单页 5 条）验证分页
+    // 切换到李娜（名下 7 个任务，超过单页 5 条）验证分页
     await page.locator('.empwrap .hchip').click();
     await page.locator('.emp-pop .emp-item').filter({ hasText: '李娜' }).click();
     await expectText(page.locator('.empwrap'), '李娜');
@@ -813,7 +813,7 @@ async function main() {
     await page.locator('.selbar .seltab').nth(1).locator('.stab-main').click();
     await expectText(graph.locator('.tcard[data-card="task"]'), secondTitle);
     await expectText(page.locator('.selbar .seltab.on'), secondTitle);
-    await expectText(pager, '第 1 / 3 页');
+    await expectText(pager, `第 1 / ${pageCount} 页`);
     await shot('10d-workflow-dock-pagination.png');
 
     // 取消当前任务（还剩另一项已选任务）→ 自动切回并收起多选切换条

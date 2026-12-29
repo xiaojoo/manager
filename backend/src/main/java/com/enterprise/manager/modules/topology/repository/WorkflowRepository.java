@@ -37,6 +37,22 @@ public interface WorkflowRepository extends Repository<Requirement, Long> {
                                 @Param("requirementId") Long requirementId,
                                 @Param("actions") Collection<String> actions);
 
+    /** 员工本人名下任务：发起、业务负责、当前/曾经执行、验收、代码作者；不含仅做过分诊、分派、评论等流程操作的需求。 */
+    @Query("""
+            select r from Requirement r
+            where r.projectId in :projects
+              and (:requirementId is null or r.id = :requirementId)
+              and (r.requesterId = :employee or r.businessOwnerId = :employee or r.assigneeId = :employee
+                or exists (select 1 from RequirementActivity a where a.requirementId = r.id and a.assignedToId = :employee)
+                or exists (select 1 from AcceptanceRecord t where t.requirementId = r.id and t.reviewerId = :employee)
+                or exists (select 1 from CodeChange c where c.requirementId = r.id
+                           and c.projectId = r.projectId and c.authorId = :employee))
+            order by r.updatedAt desc, r.id desc
+            """)
+    List<Requirement> findOwnedTasks(@Param("projects") Collection<Long> projects,
+                                     @Param("employee") Long employeeId,
+                                     @Param("requirementId") Long requirementId);
+
     // 仅投影工作流所需的摘要，不返回审计快照、账号标识和内部原因等字段。
     interface Event {
         Long getId();

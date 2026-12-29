@@ -88,7 +88,7 @@ public class TopologyService {
                 employee.departmentName(), employee.status().name(), platformRoles);
         Set<Long> visible = access.findVisibleProjectIds(actor.employeeId(), actor.platformRoles());
         List<Requirement> tasks = visible.isEmpty() ? List.of()
-                : workflows.findTasks(visible, employeeId, requirementId, TaskWorkflow.ACTIONS.keySet());
+                : workflows.findOwnedTasks(visible, employeeId, requirementId);
         return new EmployeeWorkflowTopologyResponse(Instant.now(), subject,
                 tasks.isEmpty() ? List.of() : loadTasks(tasks), loadHrEvents(employeeId));
     }
