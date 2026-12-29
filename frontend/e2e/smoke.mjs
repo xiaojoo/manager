@@ -974,18 +974,37 @@ async function main() {
 
   await step('张伟：任务大厅浏览悬赏卡片、查看详情接榜与天骄榜排名', async () => {
     await page.goto(`${BASE}/task-hall`, { waitUntil: 'networkidle' });
-    await page.locator('.hall-card:not(.hall-card-skeleton)').first().waitFor({ state: 'visible', timeout: 10000 });
-    const hallCards = page.locator('.hall-card:not(.hall-card-skeleton)');
+    await page.locator('.hall-tree-task').first().waitFor({ state: 'visible', timeout: 10000 });
+    const hallCards = page.locator('.hall-tree-task');
     const cardCount = await hallCards.count();
-    if (cardCount < 6 || cardCount > 12) {
-      throw new Error(`任务大厅首屏应展示最多三行悬赏卡片，实际 ${cardCount} 张`);
+    if (cardCount < 6) {
+      throw new Error(`任务大厅拓扑树应展示悬赏节点，实际 ${cardCount} 张`);
     }
-    const cardRowTops = await hallCards.evaluateAll((els) => Array.from(new Set(els.map((el) => Math.round(el.getBoundingClientRect().top)))));
-    if (cardRowTops.length > 3) {
-      throw new Error(`悬赏卡片首屏不应超过三行，实际 ${cardRowTops.length} 行`);
+    const rarityLabels = ['圣级悬赏', '天级悬赏', '地级悬赏', '玄级悬赏', '黄级悬赏', '凡级悬赏'];
+    const rarityCount = await page.locator('.hall-tree-rarity').count();
+    if (rarityCount !== rarityLabels.length) {
+      throw new Error(`任务大厅应按悬赏等级分成 ${rarityLabels.length} 个父节点，实际 ${rarityCount} 个`);
     }
-    if ((await page.locator('.hall-pagination').count()) !== 1) {
-      throw new Error('悬赏超过三行时应显示底部分页');
+    for (const rarityLabel of rarityLabels) {
+      if ((await page.locator('.hall-tree-rarity-head').filter({ hasText: rarityLabel }).count()) !== 1) {
+        throw new Error(`拓扑树父节点应包含「${rarityLabel}」`);
+      }
+    }
+    const categoryHead = page.locator('.hall-tree-category-head').first();
+    await categoryHead.waitFor({ state: 'visible', timeout: 5000 });
+    await expectText(page.locator('.hall-tree-root'), '任务大厅');
+    const visibleTasks = page.locator('.hall-tree-task:visible');
+    const tasksBeforeCollapse = await visibleTasks.count();
+    await categoryHead.click();
+    await page.waitForTimeout(420);
+    const tasksAfterCollapse = await visibleTasks.count();
+    if (tasksAfterCollapse >= tasksBeforeCollapse) {
+      throw new Error(`折叠类别叶子后悬赏节点应减少：${tasksBeforeCollapse} → ${tasksAfterCollapse}`);
+    }
+    await categoryHead.click();
+    await page.waitForTimeout(420);
+    if ((await visibleTasks.count()) !== tasksBeforeCollapse) {
+      throw new Error('再次点击类别叶子应恢复展开悬赏节点');
     }
     const rankRows = page.locator('.hall-rank-row');
     if ((await rankRows.count()) < 5) {
@@ -1006,21 +1025,12 @@ async function main() {
       throw new Error(`悬停卡片不应上下位移：${JSON.stringify({ before: firstCardBoxBefore, after: firstCardBoxAfter })}`);
     }
 
-    // 分页翻到第二页
-    await page.locator('.hall-pagination .ant-pagination-item-2').click();
-    await page.waitForTimeout(200);
-    const secondPageCount = await hallCards.count();
-    if (secondPageCount === 0 || secondPageCount >= cardCount) {
-      throw new Error(`第二页应展示剩余悬赏卡片，实际 ${secondPageCount} 张`);
-    }
-    await page.locator('.hall-pagination .ant-pagination-item-1').click();
-    await page.waitForTimeout(200);
     await page.mouse.move(10, 10);
     await shot('20-task-hall.png');
 
     // 点击卡片查看详情并接榜
     const firstCard = hallCards.first();
-    const claimedTitle = (await firstCard.locator('.hall-card-title').innerText()).trim();
+    const claimedTitle = (await firstCard.locator('.hall-tree-task-title').innerText()).trim();
     await firstCard.click();
     const hallDrawer = page.locator('.hall-drawer-content');
     // 防止与顶部测试步骤中的抽屉重名状态
@@ -1037,9 +1047,14 @@ async function main() {
 
     // 我的接榜筛选可看到刚接下的任务
     await page.locator('.hall-filter-tab').filter({ hasText: '我的接榜' }).click();
-    await expectText(page.locator('.hall-cards-grid'), claimedTitle);
+    await expectText(page.locator('.hall-tree'), claimedTitle);
+    await page.locator('.hall-tree-drill').waitFor({ state: 'visible', timeout: 5000 });
+    await expectText(page.locator('.hall-tree-drill'), '已下钻至');
+    if ((await page.locator('.hall-tree-rarity.drill-match').count()) === 0) {
+      throw new Error('顶部筛选下钻后应高亮命中的悬赏等级父节点');
+    }
     await page.locator('.hall-filter-tab').filter({ hasText: '可接榜' }).click();
-    if ((await page.locator('.hall-cards-grid .hall-card-title').allInnerTexts()).some((t) => t.trim() === claimedTitle)) {
+    if ((await page.locator('.hall-tree .hall-tree-task-title').allInnerTexts()).some((t) => t.trim() === claimedTitle)) {
       throw new Error('接榜后该任务不应继续出现在可接榜列表');
     }
     ok('任务大厅卡片、详情接榜、我的接榜筛选与天骄榜正常');
@@ -1047,7 +1062,7 @@ async function main() {
 
   await step('张伟：任务大厅发榜并校验不能接自己的悬赏', async () => {
     await page.goto(`${BASE}/task-hall`, { waitUntil: 'networkidle' });
-    await page.locator('.hall-card:not(.hall-card-skeleton)').first().waitFor({ state: 'visible', timeout: 8000 });
+    await page.locator('.hall-tree-task').first().waitFor({ state: 'visible', timeout: 8000 });
 
     // 普通员工可从任务大厅直接发榜；操作按钮 hover 不应出现边框
     const publishBtn = page.locator('.hall-publish-btn');
@@ -1087,7 +1102,7 @@ async function main() {
     await hallDrawer.waitFor({ state: 'hidden', timeout: 5000 });
 
     // 发榜后自动回到可接榜，并显示「我发布的」标记
-    const publishedCard = page.locator('.hall-card').filter({ hasText: publishedTitle });
+    const publishedCard = page.locator('.hall-tree-task').filter({ hasText: publishedTitle });
     await publishedCard.waitFor({ state: 'visible', timeout: 5000 });
     await expectText(publishedCard.locator('.hall-card-issued'), '我发布的');
     await expectText(publishedCard.locator('.hall-card-issuer'), '张伟');
@@ -1118,7 +1133,7 @@ async function main() {
       await switchUser(employeeNo);
       await page.goto(`${BASE}/task-hall`, { waitUntil: 'networkidle' });
       await page.locator('.hall-search input').fill(wfTitle);
-      const card = page.locator('.hall-card:not(.hall-card-skeleton)').filter({ hasText: wfTitle }).first();
+      const card = page.locator('.hall-tree-task').filter({ hasText: wfTitle }).first();
       await card.waitFor({ state: 'visible', timeout: 8000 });
       await card.click();
       await hallDrawer.waitFor({ state: 'visible', timeout: 5000 });
@@ -1226,7 +1241,7 @@ async function main() {
 
     // 已结榜筛选可看到该悬赏
     await page.locator('.hall-filter-tab').filter({ hasText: '已结榜' }).click();
-    const closedCard = page.locator('.hall-card:not(.hall-card-skeleton)').filter({ hasText: wfTitle }).first();
+    const closedCard = page.locator('.hall-tree-task').filter({ hasText: wfTitle }).first();
     await closedCard.waitFor({ state: 'visible', timeout: 5000 });
     await expectText(closedCard.locator('.hall-card-claimer'), '已结榜');
     ok('悬赏全流程（交付、全员下载、退回重提、审批评分、关榜）正常');

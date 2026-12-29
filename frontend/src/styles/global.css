@@ -87,11 +87,66 @@ body {
   padding: 14px 10px;
 }
 
+.sider-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 4px;
+}
+
+.sider-toggle {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  margin-top: 2px;
+  border: none;
+  border-radius: 7px;
+  display: grid;
+  place-items: center;
+  background: transparent;
+  color: var(--ink3);
+  font-size: 15px;
+  cursor: pointer;
+  transition: background 0.16s ease, color 0.16s ease;
+}
+
+.sider-toggle:hover {
+  background: rgba(47, 111, 237, 0.08);
+  color: var(--blue2);
+}
+
+.app-sider.collapsed {
+  padding: 14px 8px;
+}
+
+.app-sider.collapsed .sider-head {
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+.app-sider.collapsed .brand {
+  padding: 4px 0 0;
+}
+
+.app-sider.collapsed .sider-toggle {
+  margin-top: 0;
+}
+
+.app-sider .ant-menu-inline-collapsed {
+  width: 100%;
+}
+
+.app-sider .ant-menu-inline-collapsed > .ant-menu-item {
+  padding-inline: calc(50% - 10px) !important;
+}
+
 .brand {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 6px 10px 18px;
+  min-width: 0;
+  padding: 6px 4px 18px 6px;
 }
 
 .brand-mark {
@@ -202,6 +257,14 @@ body {
 .app-content {
   padding: 20px 24px 28px;
   background: transparent !important;
+}
+
+/* 任务大厅独立内容区滚动：滚动条从顶栏下方开始，不贯穿公共顶栏 */
+.app-content:has(.task-hall-page) {
+  height: calc(100vh - 64px);
+  overflow-y: auto;
+  overflow-x: hidden;
+  scrollbar-gutter: stable;
 }
 
 /* ---------------------------------------------------------------- 卡片与常用块 */

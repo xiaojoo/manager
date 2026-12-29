@@ -479,7 +479,7 @@ export interface HrWorkflowEventNode {
 }
 
 export type TaskHallStatus = 'OPEN' | 'CLAIMED' | 'SUBMITTED' | 'APPROVED' | 'DONE';
-export type TaskHallRarity = 'TIAN' | 'DI' | 'XUAN' | 'HUANG';
+export type TaskHallRarity = 'SHENG' | 'TIAN' | 'DI' | 'XUAN' | 'HUANG' | 'FAN';
 export type TaskHallCategory = 'ENGINEERING' | 'TESTING' | 'OPERATIONS' | 'DATA' | 'DOCUMENTATION' | 'DESIGN';
 
 export interface TaskHallEventResponse {

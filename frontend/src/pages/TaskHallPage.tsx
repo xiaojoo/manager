@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
 import {
   App,
   Button,
@@ -9,18 +10,19 @@ import {
   Input,
   InputNumber,
   Modal,
-  Pagination,
   Select,
   Skeleton,
 } from 'antd';
 import dayjs, { type Dayjs } from 'dayjs';
 import {
+  ApartmentOutlined,
   ArrowRightOutlined,
   CheckCircleFilled,
   ClockCircleOutlined,
   CloseOutlined,
   CloudUploadOutlined,
   CrownOutlined,
+  DownOutlined,
   FireOutlined,
   GiftOutlined,
   HistoryOutlined,
@@ -69,14 +71,79 @@ const CATEGORY_OPTIONS: Array<{ value: TaskHallCategory; label: string }> = [
 ];
 
 const RARITY_OPTIONS: Array<{ value: TaskHallRarity; label: string }> = [
+  { value: 'SHENG', label: '圣级悬赏' },
   { value: 'TIAN', label: '天级悬赏' },
   { value: 'DI', label: '地级悬赏' },
   { value: 'XUAN', label: '玄级悬赏' },
   { value: 'HUANG', label: '黄级悬赏' },
+  { value: 'FAN', label: '凡级悬赏' },
 ];
 
-interface PublishFormValues {
-  title: string;
+const RARITY_BRANCHES: Array<{ key: TaskHallRarity; glyph: string; label: string; motto: string }> = [
+  { key: 'SHENG', glyph: '圣', label: '圣级悬赏', motto: '镇宗之秘 · 万中无一' },
+  { key: 'TIAN', glyph: '天', label: '天级悬赏', motto: '宗门至宝 · 力挽狂澜' },
+  { key: 'DI', glyph: '地', label: '地级悬赏', motto: '中流砥柱 · 独当一面' },
+  { key: 'XUAN', glyph: '玄', label: '玄级悬赏', motto: '历练精进 · 稳步登阶' },
+  { key: 'HUANG', glyph: '黄', label: '黄级悬赏', motto: '初试锋芒 · 日拱一卒' },
+  { key: 'FAN', glyph: '凡', label: '凡级悬赏', motto: '山门杂务 · 积跬步至千里' },
+];
+
+interface CategoryGroup {
+  key: string;
+  label: string;
+  tasks: TaskHallTaskResponse[];
+}
+
+/** 带高度过渡的折叠容器：展开/收起均平滑过渡，展开完成后高度回落为 auto。 */
+function Collapsible({
+  open,
+  className,
+  children,
+}: {
+  open: boolean;
+  className?: string;
+  children: ReactNode;
+}) {
+  const wrapRef = useRef<HTMLDivElement | null>(null);
+  const innerRef = useRef<HTMLDivElement | null>(null);
+  const firstRef = useRef(true);
+
+  useLayoutEffect(() => {
+    const wrap = wrapRef.current;
+    const inner = innerRef.current;
+    if (!wrap || !inner) return;
+    if (firstRef.current) {
+      firstRef.current = false;
+      wrap.style.height = open ? 'auto' : '0px';
+      wrap.style.pointerEvents = open ? '' : 'none';
+      return;
+    }
+    const prevHeight = wrap.getBoundingClientRect().height;
+    const targetHeight = open ? inner.scrollHeight : 0;
+    wrap.style.transition = 'none';
+    wrap.style.height = `${prevHeight}px`;
+    void wrap.offsetHeight;
+    wrap.style.transition = 'height 0.32s cubic-bezier(0.4, 0, 0.2, 1)';
+    wrap.style.height = `${targetHeight}px`;
+    wrap.style.pointerEvents = open ? '' : 'none';
+    const handleEnd = (event: TransitionEvent) => {
+      if (event.target !== wrap || event.propertyName !== 'height') return;
+      if (open) wrap.style.height = 'auto';
+      wrap.style.transition = '';
+      wrap.removeEventListener('transitionend', handleEnd);
+    };
+    wrap.addEventListener('transitionend', handleEnd);
+    return () => wrap.removeEventListener('transitionend', handleEnd);
+  }, [open]);
+
+  return (
+    <div ref={wrapRef} className={className} style={{ overflow: 'hidden' }}>
+      <div ref={innerRef} className="hall-tree-expand-inner">{children}</div>
+    </div>
+  );
+}
+
+interface PublishFormValues {  title: string;
   summary: string;
   description: string;
   requirements: string;
@@ -140,9 +207,11 @@ export default function TaskHallPage() {
   const [reviewing, setReviewing] = useState(false);
   const [reviewScore, setReviewScore] = useState<number>(90);
   const [reviewNote, setReviewNote] = useState('');
-  const [page, setPage] = useState(1);
-  const [columns, setColumns] = useState(3);
-  const gridAreaRef = useRef<HTMLDivElement | null>(null);
+  const [collapsedRarities, setCollapsedRarities] = useState<Set<TaskHallRarity>>(new Set());
+  const [collapsedCategories, setCollapsedCategories] = useState<Set<string>>(new Set());
+  const [boardCollapsed, setBoardCollapsed] = useState(false);
+  const [myCardCollapsed, setMyCardCollapsed] = useState(false);
+  const treeRef = useRef<HTMLDivElement | null>(null);
   const [publishForm] = Form.useForm<PublishFormValues>();
   const publishInitialValues = useMemo<PublishFormValues>(
     () => ({
@@ -176,22 +245,22 @@ export default function TaskHallPage() {
     void load();
   }, [load, version]);
 
+  // 顶部筛选变化时展开全部枝叶，并在渲染后滚动定位到第一个命中的父节点（下钻）
   useEffect(() => {
-    const el = gridAreaRef.current;
-    if (!el) return;
-    const updateColumns = () => {
-      const width = el.getBoundingClientRect().width;
-      setColumns(Math.max(1, Math.floor((width + 14) / (258 + 14))));
-    };
-    updateColumns();
-    const observer = new ResizeObserver(updateColumns);
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, []);
+    setCollapsedRarities(new Set());
+    setCollapsedCategories(new Set());
+  }, [filter, category, keyword]);
 
   useEffect(() => {
-    setPage(1);
-  }, [filter, category, keyword]);
+    if (filter === 'ALL' && category === 'ALL') return;
+    const timer = window.setTimeout(() => {
+      treeRef.current?.querySelector<HTMLElement>('.hall-tree-rarity.has-tasks')?.scrollIntoView({
+        behavior: 'smooth',
+        block: 'nearest',
+      });
+    }, 80);
+    return () => window.clearTimeout(timer);
+  }, [filter, category]);
 
   const categories = useMemo(() => {
     const seen = new Map<string, string>();
@@ -228,15 +297,44 @@ export default function TaskHallPage() {
     });
   }, [data, filter, category, keyword]);
 
-  const pageSize = Math.max(1, columns * 3);
-  const totalPages = Math.max(1, Math.ceil(visibleTasks.length / pageSize));
-  const safePage = Math.min(page, totalPages);
-  const pagedTasks = visibleTasks.slice((safePage - 1) * pageSize, safePage * pageSize);
-  const showPagination = visibleTasks.length > pageSize;
+  // 悬赏等级（父节点）→ 任务类别（子叶子）→ 悬赏节点
+  const groupedTasks = useMemo(() => {
+    const grouped = new Map<TaskHallRarity, Map<string, CategoryGroup>>();
+    RARITY_BRANCHES.forEach((branch) => grouped.set(branch.key, new Map()));
+    visibleTasks.forEach((task) => {
+      const categoryMap = grouped.get(task.rarity);
+      if (!categoryMap) return;
+      const existing = categoryMap.get(task.category);
+      if (existing) {
+        existing.tasks.push(task);
+      } else {
+        categoryMap.set(task.category, { key: task.category, label: task.categoryLabel, tasks: [task] });
+      }
+    });
+    return grouped;
+  }, [visibleTasks]);
 
-  useEffect(() => {
-    if (page > totalPages) setPage(totalPages);
-  }, [page, totalPages]);
+  const toggleRarity = (rarity: TaskHallRarity) => {
+    setCollapsedRarities((prev) => {
+      const next = new Set(prev);
+      if (next.has(rarity)) next.delete(rarity);
+      else next.add(rarity);
+      return next;
+    });
+  };
+
+  const toggleCategory = (key: string) => {
+    setCollapsedCategories((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  };
+
+  const drilling = filter !== 'ALL' || category !== 'ALL' || keyword.trim() !== '';
+  const activeFilterLabel = FILTERS.find((item) => item.key === filter)?.label ?? '全部悬赏';
+  const activeCategoryLabel = categories.find((item) => item.key === category)?.label;
 
   const detailTask = useMemo(
     () => data?.tasks.find((task) => task.id === detailId) ?? null,
@@ -272,7 +370,8 @@ export default function TaskHallPage() {
       setFilter('OPEN');
       setCategory('ALL');
       setKeyword('');
-      setPage(1);
+      setCollapsedRarities(new Set());
+      setCollapsedCategories(new Set());
       await load(false);
       setDetailId(created.id);
       message.success(`发榜成功！「${created.title}」已登上悬赏榜`);
@@ -505,14 +604,10 @@ export default function TaskHallPage() {
             ))}
           </div>
 
-          <div className="hall-cards-area" ref={gridAreaRef}>
+          <div className="hall-cards-area">
           {loading && !data ? (
-            <div className="hall-cards-grid">
-              {[0, 1, 2, 3].map((item) => (
-                <div className="hall-card hall-card-skeleton" key={item}>
-                  <Skeleton active paragraph={{ rows: 5 }} />
-                </div>
-              ))}
+            <div className="hall-tree-skeleton glass-card">
+              <Skeleton active paragraph={{ rows: 8 }} />
             </div>
           ) : error && !data ? (
             <div className="hall-empty glass-card">
@@ -533,160 +628,280 @@ export default function TaskHallPage() {
               />
             </div>
           ) : (
-            <div className="hall-cards-grid">
-              {pagedTasks.map((task) => (
-                <article
-                  key={task.id}
-                  className={`hall-card rarity-${task.rarity.toLowerCase()} status-${task.status.toLowerCase()}${detailId === task.id ? ' active' : ''}`}
-                  role="button"
-                  tabIndex={0}
-                  onClick={() => setDetailId(task.id)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' || e.key === ' ') {
-                      e.preventDefault();
-                      setDetailId(task.id);
-                    }
-                  }}
-                >
-                  <div className="hall-card-ribbon" />
-                  <div className="hall-card-top">
-                    <span className="hall-rarity-badge">
-                      <span className="hall-rarity-glyph">{task.rarityLabel.slice(0, 1)}</span>
-                      {task.rarityLabel}悬赏
-                    </span>
-                    <span className="hall-category-badge">{task.categoryLabel}</span>
-                    <span className={`hall-status-pill status-${task.status.toLowerCase()}`}>{task.statusLabel}</span>
+            <div className={`hall-tree${drilling ? ' drilling' : ''}`} ref={treeRef}>
+              {drilling && (
+                <div className="hall-tree-drill">
+                  <span>
+                    已下钻至 <b>{activeFilterLabel}</b>
+                    {activeCategoryLabel && <> · <b>{activeCategoryLabel}</b></>}
+                    {keyword.trim() && <> · 关键字「<b>{keyword.trim()}</b>」</>}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setFilter('ALL');
+                      setCategory('ALL');
+                      setKeyword('');
+                    }}
+                  >
+                    返回全部悬赏
+                  </button>
+                </div>
+              )}
+              <div className="hall-tree-root">
+                <div className="hall-tree-root-node">
+                  <span className="hall-tree-root-icon"><ApartmentOutlined /></span>
+                  <div className="hall-tree-root-text">
+                    <b>任务大厅</b>
+                    <span>共 {visibleTasks.length} 桩悬赏 · 等级为父节点，类别为叶子节点</span>
                   </div>
-                  <h3 className="hall-card-title">{task.title}</h3>
-                  <p className="hall-card-summary">{task.summary}</p>
-                  <div className="hall-card-issuer">
-                    <span className="hall-card-issuer-name">
-                      <TeamOutlined /> {task.issuerName}
-                    </span>
-                    {task.issuedByMe && <span className="hall-card-issued">我发布的</span>}
-                  </div>
-                  <div className="hall-card-deadline">
-                    <ClockCircleOutlined />
-                    <span>截止 {formatDate(task.deadline)}</span>
-                    <em className={task.remainingDays <= 2 && task.status !== 'DONE' ? 'urgent' : ''}>
-                      {deadlineText(task)}
-                    </em>
-                  </div>
-                  <div className="hall-card-divider" />
-                  <div className="hall-card-foot">
-                    <div className="hall-card-reward">
-                      <span className="hall-reward-points">
-                        <ThunderboltOutlined /> {task.rewardPoints}
-                        <small>功勋</small>
-                      </span>
-                      {task.rewardTitle && <span className="hall-reward-title">{task.rewardTitle}</span>}
-                    </div>
-                    <span className="hall-card-enter">
-                      {cardActionText(task)}
-                      <ArrowRightOutlined />
-                    </span>
-                  </div>
-                  {task.status !== 'OPEN' && task.claimerName && (
-                    <div className="hall-card-claimer">
-                      {task.claimedByMe ? <CheckCircleFilled /> : <UserOutlined />}
-                      {claimerStateText(task)}
-                    </div>
-                  )}
-                </article>
-              ))}
-            </div>
-          )}
-          {showPagination && (
-            <div className="hall-pagination">
-              <Pagination
-                current={safePage}
-                pageSize={pageSize}
-                total={visibleTasks.length}
-                showSizeChanger={false}
-                showTotal={(total, range) => `第 ${range[0]}-${range[1]} 桩 / 共 ${total} 桩悬赏`}
-                onChange={(nextPage) => {
-                  setPage(nextPage);
-                  gridAreaRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-                }}
-              />
+                </div>
+              </div>
+              <div className="hall-tree-bus" aria-hidden="true" />
+              <div className="hall-tree-columns">
+                {RARITY_BRANCHES.map((branch) => {
+                  const categoryMap = groupedTasks.get(branch.key) ?? new Map<string, CategoryGroup>();
+                  const categoryGroups = Array.from(categoryMap.values());
+                  const tasks = categoryGroups.flatMap((group) => group.tasks);
+                  const totalPoints = tasks.reduce((sum, task) => sum + task.rewardPoints, 0);
+                  const rarityCollapsed = collapsedRarities.has(branch.key);
+                  const hasTasks = tasks.length > 0;
+                  const drillMatch = drilling && hasTasks;
+                  return (
+                    <section
+                      key={branch.key}
+                      className={`hall-tree-rarity rarity-${branch.key.toLowerCase()}${rarityCollapsed ? ' collapsed' : ''}${hasTasks ? ' has-tasks' : ' is-empty'}${drillMatch ? ' drill-match' : ''}`}
+                    >
+                      <button
+                        type="button"
+                        className="hall-tree-rarity-head"
+                        aria-expanded={!rarityCollapsed}
+                        onClick={() => toggleRarity(branch.key)}
+                      >
+                        <span className="hall-tree-caret" aria-hidden="true"><DownOutlined /></span>
+                        <span className="hall-tree-leaf-glyph">{branch.glyph}</span>
+                        <span className="hall-tree-rarity-info">
+                          <b>{branch.label}</b>
+                          <em>{branch.motto}</em>
+                        </span>
+                        <span className="hall-tree-rarity-stats">
+                          <span className="hall-tree-leaf-count">{tasks.length}</span>
+                          {hasTasks && (
+                            <span className="hall-tree-points"><ThunderboltOutlined /> {totalPoints.toLocaleString()} 功勋</span>
+                          )}
+                        </span>
+                      </button>
+                      <Collapsible open={!rarityCollapsed} className="hall-tree-expand">
+                        <div className="hall-tree-categories">
+                          {categoryGroups.length === 0 ? (
+                              <div className="hall-tree-node-empty">此枝暂无悬赏</div>
+                            ) : (
+                              categoryGroups.map((cat) => {
+                                const catKey = `${branch.key}:${cat.key}`;
+                                const catCollapsed = collapsedCategories.has(catKey);
+                                return (
+                                  <div
+                                    key={cat.key}
+                                    className={`hall-tree-category${catCollapsed ? ' collapsed' : ''}`}
+                                  >
+                                    <button
+                                      type="button"
+                                      className="hall-tree-category-head"
+                                      aria-expanded={!catCollapsed}
+                                      onClick={() => toggleCategory(catKey)}
+                                    >
+                                      <span className="hall-tree-caret" aria-hidden="true"><DownOutlined /></span>
+                                      <span className="hall-tree-category-glyph">{cat.label.slice(0, 1)}</span>
+                                      <b>{cat.label}</b>
+                                      <span className="hall-tree-category-count">{cat.tasks.length}</span>
+                                    </button>
+                                    <Collapsible open={!catCollapsed} className="hall-tree-expand hall-tree-expand-tasks">
+                                      <div className="hall-tree-tasks">
+                                        {cat.tasks.map((task) => (
+                                            <article
+                                              key={task.id}
+                                              className={`hall-tree-task status-${task.status.toLowerCase()}${detailId === task.id ? ' active' : ''}`}
+                                              role="button"
+                                              tabIndex={0}
+                                              onClick={() => setDetailId(task.id)}
+                                              onKeyDown={(e) => {
+                                                if (e.key === 'Enter' || e.key === ' ') {
+                                                  e.preventDefault();
+                                                  setDetailId(task.id);
+                                                }
+                                              }}
+                                            >
+                                              <div className="hall-tree-task-top">
+                                                <span className={`hall-status-pill status-${task.status.toLowerCase()}`}>{task.statusLabel}</span>
+                                              </div>
+                                              <h3 className="hall-tree-task-title">{task.title}</h3>
+                                              <p className="hall-tree-task-summary">{task.summary}</p>
+                                              <div className="hall-card-issuer">
+                                                <span className="hall-card-issuer-name">
+                                                  <TeamOutlined /> {task.issuerName}
+                                                </span>
+                                                {task.issuedByMe && <span className="hall-card-issued">我发布的</span>}
+                                              </div>
+                                              <div className="hall-card-deadline">
+                                                <ClockCircleOutlined />
+                                                <span>截止 {formatDate(task.deadline)}</span>
+                                                <em className={task.remainingDays <= 2 && task.status !== 'DONE' ? 'urgent' : ''}>
+                                                  {deadlineText(task)}
+                                                </em>
+                                              </div>
+                                              <div className="hall-tree-task-foot">
+                                                <span className="hall-reward-points">
+                                                  <ThunderboltOutlined /> {task.rewardPoints}
+                                                  <small>功勋</small>
+                                                </span>
+                                                <span className="hall-card-enter">
+                                                  {cardActionText(task)}
+                                                  <ArrowRightOutlined />
+                                                </span>
+                                              </div>
+                                              {task.rewardTitle && <span className="hall-reward-title">{task.rewardTitle}</span>}
+                                              {task.status !== 'OPEN' && task.claimerName && (
+                                                <div className="hall-card-claimer">
+                                                  {task.claimedByMe ? <CheckCircleFilled /> : <UserOutlined />}
+                                                  {claimerStateText(task)}
+                                                </div>
+                                              )}
+                                            </article>
+                                          ))}
+                                        </div>
+                                    </Collapsible>
+                                  </div>
+                                );
+                              })
+                            )}
+                        </div>
+                      </Collapsible>
+                    </section>
+                  );
+                })}
+              </div>
             </div>
           )}
           </div>
         </main>
 
         <aside className="hall-aside">
-          <section className="hall-board">
-            <div className="hall-board-head">
-              <div className="hall-board-title">
-                <span className="hall-board-crown"><CrownOutlined /></span>
-                <div>
-                  <b>天骄榜</b>
-                  <span>本月功勋榜 · 实时排名</span>
+          <section className={`hall-board${boardCollapsed ? ' collapsed' : ''}`}>
+            <div className="hall-panel-stack">
+              <button
+                type="button"
+                className="hall-rail-btn hall-board-rail"
+                aria-expanded={!boardCollapsed}
+                aria-label="展开天骄榜"
+                onClick={() => setBoardCollapsed(false)}
+              >
+                <CrownOutlined />
+              </button>
+              <div className="hall-panel-body">
+                <div className="hall-panel-inner">
+                  <button
+                    type="button"
+                    className="hall-board-head"
+                    aria-expanded={!boardCollapsed}
+                    onClick={() => setBoardCollapsed(true)}
+                  >
+                    <div className="hall-board-title">
+                      <span className="hall-board-crown"><CrownOutlined /></span>
+                      <div>
+                        <b>天骄榜</b>
+                        <span>本月功勋榜 · 实时排名</span>
+                      </div>
+                    </div>
+                    <span className="hall-board-actions">
+                      <TrophyOutlined className="hall-board-trophy" />
+                    </span>
+                  </button>
+                  <div className="hall-board-list">
+                    {(data?.rankings ?? []).map((row) => (
+                      <div
+                        key={row.employeeId}
+                        className={`hall-rank-row${row.isMe ? ' me' : ''}${row.rank <= 3 ? ` top top-${row.rank}` : ''}`}
+                      >
+                        <span className="hall-rank-no">
+                          {row.rank === 1 ? <CrownOutlined /> : row.rank}
+                        </span>
+                        <span className="hall-rank-avatar">{row.name.slice(0, 1)}</span>
+                        <div className="hall-rank-info">
+                          <div className="hall-rank-name">
+                            <span>{row.name}</span>
+                            {row.isMe && <em>我</em>}
+                          </div>
+                          <div className="hall-rank-honor">
+                            {row.honorTitle}
+                            {row.employeeTitle ? ` · ${row.employeeTitle}` : ''}
+                          </div>
+                        </div>
+                        <div className="hall-rank-points">
+                          <b>{row.points.toLocaleString()}</b>
+                          <span>功勋 · {row.completedTasks} 结榜</span>
+                        </div>
+                      </div>
+                    ))}
+                    {!data?.rankings.length && (
+                      <div className="hall-board-empty">天骄榜虚位以待</div>
+                    )}
+                  </div>
+                  <div className="hall-board-foot">
+                    <FireOutlined /> 按累计功勋与已结榜悬赏数排序
+                  </div>
                 </div>
               </div>
-              <TrophyOutlined className="hall-board-trophy" />
-            </div>
-            <div className="hall-board-list">
-              {(data?.rankings ?? []).map((row) => (
-                <div
-                  key={row.employeeId}
-                  className={`hall-rank-row${row.isMe ? ' me' : ''}${row.rank <= 3 ? ` top top-${row.rank}` : ''}`}
-                >
-                  <span className="hall-rank-no">
-                    {row.rank === 1 ? <CrownOutlined /> : row.rank}
-                  </span>
-                  <span className="hall-rank-avatar">{row.name.slice(0, 1)}</span>
-                  <div className="hall-rank-info">
-                    <div className="hall-rank-name">
-                      <span>{row.name}</span>
-                      {row.isMe && <em>我</em>}
-                    </div>
-                    <div className="hall-rank-honor">
-                      {row.honorTitle}
-                      {row.employeeTitle ? ` · ${row.employeeTitle}` : ''}
-                    </div>
-                  </div>
-                  <div className="hall-rank-points">
-                    <b>{row.points.toLocaleString()}</b>
-                    <span>功勋 · {row.completedTasks} 结榜</span>
-                  </div>
-                </div>
-              ))}
-              {!data?.rankings.length && (
-                <div className="hall-board-empty">天骄榜虚位以待</div>
-              )}
-            </div>
-            <div className="hall-board-foot">
-              <FireOutlined /> 按累计功勋与已结榜悬赏数排序
             </div>
           </section>
 
-          <section className="hall-my-card glass-card">
-            <div className="hall-my-head">
-              <div>
-                <b>我的接榜</b>
-                <span>进行中 {data?.me.inProgressCount ?? 0} 桩</span>
-              </div>
-              <ThunderboltOutlined />
-            </div>
-            {myTasks.length === 0 ? (
-              <div className="hall-my-empty">尚未接榜，挑一桩悬赏开始历练吧。</div>
-            ) : (
-              <div className="hall-my-list">
-                {myTasks.map((task) => (
+          <section className={`hall-my-card glass-card${myCardCollapsed ? ' collapsed' : ''}`}>
+            <div className="hall-panel-stack">
+              <button
+                type="button"
+                className="hall-rail-btn hall-my-rail"
+                aria-expanded={!myCardCollapsed}
+                aria-label="展开我的接榜"
+                onClick={() => setMyCardCollapsed(false)}
+              >
+                <ThunderboltOutlined />
+              </button>
+              <div className="hall-panel-body">
+                <div className="hall-panel-inner">
                   <button
-                    key={task.id}
                     type="button"
-                    className="hall-my-item"
-                    onClick={() => setDetailId(task.id)}
+                    className="hall-my-head"
+                    aria-expanded={!myCardCollapsed}
+                    onClick={() => setMyCardCollapsed(true)}
                   >
-                    <span className={`hall-my-dot rarity-${task.rarity.toLowerCase()}`} />
-                    <span className="hall-my-title">{task.title}</span>
-                    <span className={`hall-my-status status-${task.status.toLowerCase()}`}>{task.statusLabel}</span>
+                    <div>
+                      <b>我的接榜</b>
+                      <span>进行中 {data?.me.inProgressCount ?? 0} 桩</span>
+                    </div>
+                    <span className="hall-my-actions">
+                      <ThunderboltOutlined />
+                    </span>
                   </button>
-                ))}
+                  {myTasks.length === 0 ? (
+                    <div className="hall-my-empty">尚未接榜，挑一桩悬赏开始历练吧。</div>
+                  ) : (
+                    <div className="hall-my-list">
+                      {myTasks.map((task) => (
+                        <button
+                          key={task.id}
+                          type="button"
+                          className="hall-my-item"
+                          onClick={() => setDetailId(task.id)}
+                        >
+                          <span className={`hall-my-dot rarity-${task.rarity.toLowerCase()}`} />
+                          <span className="hall-my-title">{task.title}</span>
+                          <span className={`hall-my-status status-${task.status.toLowerCase()}`}>{task.statusLabel}</span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
               </div>
-            )}
+            </div>
           </section>
         </aside>
       </div>

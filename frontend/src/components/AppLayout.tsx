@@ -1,9 +1,12 @@
+import { useEffect, useState } from 'react';
 import { Avatar, Button, Layout, Menu, Select } from 'antd';
 import {
   AuditOutlined,
   ApartmentOutlined,
   DashboardOutlined,
   InboxOutlined,
+  MenuFoldOutlined,
+  MenuUnfoldOutlined,
   MoonOutlined,
   ProjectOutlined,
   SunOutlined,
@@ -45,30 +48,70 @@ export default function AppLayout() {
   const dark = theme === 'dark';
   const path = '/' + (location.pathname.split('/')[1] || 'overview');
   const page = PAGE_META[path] ?? PAGE_META['/overview'];
+  const [siderCollapsed, setSiderCollapsed] = useState(() => {
+    try {
+      return localStorage.getItem('manager.siderCollapsed') === '1';
+    } catch {
+      return false;
+    }
+  });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('manager.siderCollapsed', siderCollapsed ? '1' : '0');
+    } catch {
+      /* 忽略本地存储不可用 */
+    }
+  }, [siderCollapsed]);
 
   return (
     <Layout className={`app-shell${dark ? ' theme-dark' : ''}`}>
-      <Sider width={216} className="app-sider" theme={dark ? 'dark' : 'light'}>
-        <div className="brand">
-          <div className="brand-mark">企</div>
-          <div className="brand-text">
-            <div className="t">企业管理平台</div>
-            <div className="s">Enterprise Workspace</div>
+      <Sider
+        width={216}
+        collapsedWidth={72}
+        collapsed={siderCollapsed}
+        trigger={null}
+        collapsible
+        className={`app-sider${siderCollapsed ? ' collapsed' : ''}`}
+        theme={dark ? 'dark' : 'light'}
+      >
+        <div className="sider-head">
+          <div className="brand">
+            <div className="brand-mark">企</div>
+            {!siderCollapsed && (
+              <div className="brand-text">
+                <div className="t">企业管理平台</div>
+                <div className="s">Enterprise Workspace</div>
+              </div>
+            )}
           </div>
+          <button
+            type="button"
+            className="sider-toggle"
+            onClick={() => setSiderCollapsed((prev) => !prev)}
+            aria-label={siderCollapsed ? '展开菜单' : '折叠菜单'}
+            aria-expanded={!siderCollapsed}
+            data-tip={siderCollapsed ? '展开菜单' : '折叠菜单'}
+          >
+            {siderCollapsed ? <MenuUnfoldOutlined /> : <MenuFoldOutlined />}
+          </button>
         </div>
         <Menu
           mode="inline"
+          inlineCollapsed={siderCollapsed}
           selectedKeys={[path]}
           items={NAV_ITEMS}
           onClick={({ key }) => navigate(key)}
         />
-        <div className="sider-foot">
-          <div style={{ fontWeight: 600, color: 'var(--ink2)' }}>当前身份</div>
-          <div style={{ marginTop: 4 }}>
-            <PlatformRoleTags roles={me?.platformRoles ?? []} />
+        {!siderCollapsed && (
+          <div className="sider-foot">
+            <div style={{ fontWeight: 600, color: 'var(--ink2)' }}>当前身份</div>
+            <div style={{ marginTop: 4 }}>
+              <PlatformRoleTags roles={me?.platformRoles ?? []} />
+            </div>
+            <div style={{ marginTop: 6 }}>开发模式 · X-Dev-User 模拟登录</div>
           </div>
-          <div style={{ marginTop: 6 }}>开发模式 · X-Dev-User 模拟登录</div>
-        </div>
+        )}
       </Sider>
       <Layout style={{ background: 'transparent' }}>
         <Header className="app-header">

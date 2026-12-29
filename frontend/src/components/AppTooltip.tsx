@@ -39,6 +39,13 @@ function findCandidate(
     formLabel.removeAttribute('title');
     return null;
   }
+  // 表头列标题不显示任何悬停气泡，仅保留单元格内容的气泡
+  const tableHead = target.closest<HTMLElement>('.ant-table-thead th');
+  if (tableHead) {
+    tableHead.querySelectorAll<HTMLElement>('[title]').forEach((el) => el.removeAttribute('title'));
+    tableHead.removeAttribute('title');
+    return null;
+  }
   // 下拉框选项自带的 title 仅用于文本溢出提示，不显示任何气泡（同时移除 title 防止浏览器原生提示）
   if (target.closest('.ant-select-dropdown')) {
     target.closest<HTMLElement>('[title]')?.removeAttribute('title');

@@ -25,6 +25,10 @@ body.theme-dark .task-hall-page {
   --hall-gold-line: rgba(224, 177, 93, 0.28);
 }
 
+.rarity-sheng {
+  --rarity-color: #7b4fd1;
+  --rarity-bg: #f1eaff;
+}
 .rarity-tian {
   --rarity-color: #c58a2a;
   --rarity-bg: #fff3db;
@@ -41,11 +45,17 @@ body.theme-dark .task-hall-page {
   --rarity-color: #718196;
   --rarity-bg: #eef2f7;
 }
+.rarity-fan {
+  --rarity-color: #7d8a6a;
+  --rarity-bg: #f0f3ea;
+}
 
+body.theme-dark .rarity-sheng { --rarity-bg: rgba(123, 79, 209, 0.2); }
 body.theme-dark .rarity-tian { --rarity-bg: rgba(197, 138, 42, 0.18); }
 body.theme-dark .rarity-di { --rarity-bg: rgba(180, 85, 63, 0.2); }
 body.theme-dark .rarity-xuan { --rarity-bg: rgba(35, 120, 139, 0.22); }
 body.theme-dark .rarity-huang { --rarity-bg: rgba(113, 129, 150, 0.2); }
+body.theme-dark .rarity-fan { --rarity-bg: rgba(125, 138, 106, 0.22); }
 
 /* ---------------------------------------------------------------- 悬赏主视觉 */
 
@@ -800,6 +810,588 @@ body.theme-dark .hall-card-issued {
   align-items: center;
   gap: 10px;
   padding: 48px 20px;
+}
+
+/* ---------------------------------------------------------------- 悬赏拓扑树 */
+
+.hall-tree {
+  --hall-wire: rgba(47, 111, 237, 0.22);
+  --hall-wire-soft: rgba(47, 111, 237, 0.14);
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  padding: 12px 0 4px;
+}
+
+body.theme-dark .hall-tree {
+  --hall-wire: rgba(143, 179, 255, 0.26);
+  --hall-wire-soft: rgba(143, 179, 255, 0.15);
+}
+
+.hall-tree-skeleton {
+  border-radius: 14px;
+  padding: 22px;
+}
+
+.hall-tree-drill {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 12px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  font-size: 12px;
+  color: #7a5312;
+  background: var(--hall-gold-soft);
+  border: 1px solid var(--hall-gold-line);
+}
+
+body.theme-dark .hall-tree-drill {
+  color: #f0cd8d;
+}
+
+.hall-tree-drill b {
+  color: inherit;
+  font-weight: 700;
+}
+
+.hall-tree-drill button {
+  flex: none;
+  border: none;
+  padding: 3px 9px;
+  border-radius: 7px;
+  background: var(--hall-card-solid);
+  color: var(--hall-gold);
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  box-shadow: 0 2px 8px rgba(46, 80, 115, 0.08);
+  transition: box-shadow 0.16s ease;
+}
+
+.hall-tree-drill button:hover {
+  box-shadow: 0 4px 12px rgba(46, 80, 115, 0.14);
+}
+
+.hall-tree-root {
+  display: flex;
+  justify-content: center;
+}
+
+.hall-tree-root-node {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 11px;
+  padding: 9px 22px 9px 11px;
+  border-radius: 14px;
+  background: var(--hall-card-solid);
+  border: 1px solid var(--hall-gold-line);
+  box-shadow: 0 10px 26px rgba(197, 138, 42, 0.16);
+}
+
+.hall-tree-root-icon {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  display: grid;
+  place-items: center;
+  font-size: 17px;
+  color: #fff;
+  background: linear-gradient(135deg, #e7c27a, #c38a2b);
+  box-shadow: 0 6px 14px rgba(195, 138, 43, 0.28);
+}
+
+.hall-tree-root-text {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  line-height: 1.35;
+}
+
+.hall-tree-root-text b {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--ink);
+  letter-spacing: 0.02em;
+}
+
+.hall-tree-root-text span {
+  font-size: 11px;
+  color: var(--ink3);
+}
+
+.hall-tree-bus {
+  position: relative;
+  width: 100%;
+  height: 24px;
+  flex: none;
+}
+
+.hall-tree-bus::before {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 0;
+  width: 1.5px;
+  height: 24px;
+  transform: translateX(-50%);
+  background: linear-gradient(180deg, rgba(197, 138, 42, 0.5), var(--hall-wire));
+}
+
+.hall-tree-bus::after {
+  content: '';
+  position: absolute;
+  left: 8.3333%;
+  right: 8.3333%;
+  top: 22.5px;
+  height: 1.5px;
+  border-radius: 2px;
+  background: linear-gradient(90deg, var(--hall-wire-soft), var(--hall-wire), var(--hall-wire-soft));
+}
+
+.hall-tree-columns {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  align-items: start;
+  width: 100%;
+}
+
+.hall-tree-rarity {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 0 5px;
+}
+
+.hall-tree-rarity::before {
+  content: '';
+  display: block;
+  width: 1.5px;
+  height: 16px;
+  margin: 0 auto;
+  background: linear-gradient(180deg, var(--hall-wire), var(--rarity-color));
+  opacity: 0.55;
+  transition: opacity 0.2s ease;
+}
+
+.hall-tree-rarity.drill-match::before {
+  opacity: 1;
+}
+
+.hall-tree-rarity-head {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  padding: 10px 6px 8px;
+  border-radius: 12px;
+  border: 1px solid var(--hall-border);
+  background: var(--hall-card-bg);
+  box-shadow: 0 6px 18px rgba(46, 80, 115, 0.07);
+  font-family: inherit;
+  text-align: center;
+  cursor: pointer;
+  outline: none;
+  transition: box-shadow 0.18s ease, border-color 0.18s ease, background 0.18s ease;
+}
+
+.hall-tree-rarity-head:hover {
+  box-shadow: 0 10px 24px rgba(46, 80, 115, 0.12);
+}
+
+.hall-tree-rarity-head:focus-visible {
+  border-color: var(--rarity-color);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--rarity-color) 18%, transparent), 0 10px 22px rgba(46, 80, 115, 0.12);
+}
+
+.hall-tree-rarity.drill-match > .hall-tree-rarity-head {
+  border-color: var(--rarity-color);
+  background: linear-gradient(180deg, var(--rarity-bg), var(--hall-card-bg) 78%);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--rarity-color) 16%, transparent), 0 10px 24px rgba(46, 80, 115, 0.12);
+  animation: hall-drill-flash 0.9s ease;
+}
+
+@keyframes hall-drill-flash {
+  0% { box-shadow: 0 0 0 6px color-mix(in srgb, var(--rarity-color) 28%, transparent), 0 10px 24px rgba(46, 80, 115, 0.12); }
+  100% { box-shadow: 0 0 0 2px color-mix(in srgb, var(--rarity-color) 16%, transparent), 0 10px 24px rgba(46, 80, 115, 0.12); }
+}
+
+.hall-tree-rarity.is-empty > .hall-tree-rarity-head {
+  background: var(--hall-soft);
+  box-shadow: none;
+}
+
+.hall-tree-rarity.is-empty > .hall-tree-rarity-head .hall-tree-leaf-glyph {
+  opacity: 0.62;
+  filter: saturate(0.55);
+}
+
+.hall-tree-caret {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  display: grid;
+  place-items: center;
+  font-size: 9px;
+  color: var(--ink3);
+  transition: transform 0.18s ease;
+}
+
+.hall-tree-rarity-head .hall-tree-caret {
+  position: absolute;
+  right: 5px;
+  top: 5px;
+}
+
+.hall-tree-rarity.collapsed > .hall-tree-rarity-head .hall-tree-caret,
+.hall-tree-category.collapsed > .hall-tree-category-head .hall-tree-caret {
+  transform: rotate(-90deg);
+}
+
+.hall-tree-leaf-glyph {
+  flex: none;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  display: grid;
+  place-items: center;
+  font-size: 16px;
+  font-weight: 700;
+  color: #fff;
+  background: linear-gradient(135deg, var(--rarity-color), color-mix(in srgb, var(--rarity-color) 68%, #fff));
+  box-shadow: 0 5px 12px color-mix(in srgb, var(--rarity-color) 32%, transparent);
+}
+
+.hall-tree-rarity-info {
+  width: 100%;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  line-height: 1.35;
+}
+
+.hall-tree-rarity-info b {
+  max-width: 100%;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.hall-tree-rarity-info em {
+  max-width: 100%;
+  font-style: normal;
+  font-size: 9.5px;
+  color: var(--ink3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.hall-tree-rarity-stats {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 2px;
+}
+
+.hall-tree-points {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  font-size: 10px;
+  color: var(--ink3);
+  white-space: nowrap;
+}
+
+.hall-tree-points .anticon {
+  color: var(--hall-gold);
+}
+
+.hall-tree-leaf-count {
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 99px;
+  display: grid;
+  place-items: center;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--rarity-color);
+  background: var(--rarity-bg);
+}
+
+.hall-tree-categories {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 6px;
+  padding-top: 8px;
+}
+
+.hall-tree-categories::before {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 0;
+  width: 1.5px;
+  height: 8px;
+  transform: translateX(-50%);
+  background: var(--hall-wire-soft);
+}
+
+.hall-tree-category {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding-top: 8px;
+}
+
+.hall-tree-category::before {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 0;
+  width: 1.5px;
+  height: 8px;
+  transform: translateX(-50%);
+  background: var(--hall-wire-soft);
+}
+
+.hall-tree-category-head {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  width: 100%;
+  min-width: 0;
+  padding: 5px 4px;
+  border-radius: 9px;
+  border: 1px solid var(--hall-border);
+  background: var(--hall-card-bg);
+  box-shadow: 0 3px 10px rgba(46, 80, 115, 0.05);
+  font-family: inherit;
+  font-size: 11.5px;
+  color: var(--ink);
+  white-space: nowrap;
+  cursor: pointer;
+  outline: none;
+  transition: box-shadow 0.16s ease, border-color 0.16s ease;
+}
+
+.hall-tree-category-head:hover {
+  box-shadow: 0 6px 14px rgba(46, 80, 115, 0.1);
+}
+
+.hall-tree-category-head:focus-visible {
+  border-color: var(--rarity-color);
+}
+
+.hall-tree-category-head b {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 600;
+}
+
+.hall-tree-category-glyph {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 5px;
+  display: grid;
+  place-items: center;
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--rarity-color);
+  background: var(--rarity-bg);
+}
+
+.hall-tree-category-count {
+  flex: none;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 99px;
+  display: grid;
+  place-items: center;
+  font-size: 9.5px;
+  font-weight: 700;
+  color: var(--ink3);
+  background: var(--hall-soft);
+}
+
+.hall-tree-tasks {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 8px;
+}
+
+.hall-tree-tasks::before {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 0;
+  width: 1.5px;
+  height: 8px;
+  transform: translateX(-50%);
+  background: var(--hall-wire-soft);
+}
+
+.hall-tree-node-empty {
+  padding: 10px 6px;
+  border-radius: 9px;
+  border: 1px dashed var(--hall-line);
+  background: var(--hall-soft);
+  text-align: center;
+  font-size: 10.5px;
+  color: var(--ink3);
+}
+
+.hall-tree-task {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 12px 8px 8px 10px;
+  border-radius: 10px;
+  background: var(--hall-card-bg);
+  border: 1px solid var(--hall-border);
+  box-shadow: 0 5px 14px rgba(46, 80, 115, 0.07);
+  cursor: pointer;
+  overflow: hidden;
+  outline: none;
+  transition: box-shadow 0.18s ease, border-color 0.18s ease;
+}
+
+.hall-tree-task::before {
+  content: '';
+  position: absolute;
+  left: -1px;
+  right: -1px;
+  top: -1px;
+  height: 4px;
+  background: linear-gradient(90deg, var(--rarity-color), color-mix(in srgb, var(--rarity-color) 55%, #fff));
+  opacity: 1;
+}
+
+.hall-tree-task:hover {
+  box-shadow: 0 10px 22px rgba(46, 80, 115, 0.13);
+}
+
+.hall-tree-task:focus-visible,
+.hall-tree-task.active {
+  border-color: var(--rarity-color);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--rarity-color) 16%, transparent), 0 10px 22px rgba(46, 80, 115, 0.12);
+}
+
+.hall-tree-task-top {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.hall-tree-task-top .hall-status-pill {
+  margin-left: 0;
+}
+
+.hall-tree-task-title {
+  margin: 5px 0 3px;
+  font-size: 12px;
+  line-height: 1.42;
+  font-weight: 700;
+  color: var(--ink);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.hall-tree-task-summary {
+  margin: 0;
+  font-size: 10.5px;
+  line-height: 1.5;
+  color: var(--ink2);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.hall-tree-task .hall-card-issuer {
+  margin-top: 5px;
+  gap: 4px;
+  font-size: 10px;
+  flex-wrap: wrap;
+}
+
+.hall-tree-task .hall-card-issued {
+  font-size: 9px;
+  padding: 0 5px;
+}
+
+.hall-tree-task .hall-card-deadline {
+  margin-top: 3px;
+  gap: 2px 4px;
+  flex-wrap: wrap;
+  font-size: 10px;
+}
+
+.hall-tree-task-foot {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  margin-top: 7px;
+  padding-top: 6px;
+  border-top: 1px dashed var(--hall-line);
+}
+
+.hall-tree-task .hall-reward-points {
+  font-size: 15px;
+}
+
+.hall-tree-task .hall-reward-points .anticon {
+  font-size: 11px;
+}
+
+.hall-tree-task .hall-card-enter {
+  font-size: 10.5px;
+}
+
+.hall-tree-task:hover .hall-card-enter {
+  color: var(--hall-gold);
+  gap: 6px;
+}
+
+.hall-tree-task .hall-reward-title {
+  margin-top: 4px;
+  font-size: 9.5px;
+}
+
+.hall-tree-task .hall-card-claimer {
+  margin-top: 6px;
+  padding-top: 6px;
+  font-size: 9.5px;
+  gap: 3px;
+  flex-wrap: wrap;
 }
 
 /* ---------------------------------------------------------------- 天骄榜 */
@@ -1853,5 +2445,336 @@ body.theme-dark .hall-action-hint {
   .hall-publish-row {
     grid-template-columns: 1fr;
     gap: 0;
+  }
+
+  .hall-tree-bus {
+    display: none;
+  }
+
+  .hall-tree-columns {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    row-gap: 18px;
+  }
+
+  .hall-tree-rarity::before {
+    display: none;
+  }
+
+  .hall-tree-root {
+    margin-bottom: 14px;
+  }
+}
+
+@media (max-width: 560px) {
+  .hall-tree-columns {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+/* ---------------------------------------------------------------- 侧栏折叠 */
+
+.hall-board-head {
+  width: 100%;
+  border: none;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  outline: none;
+  transition: filter 0.16s ease;
+}
+
+.hall-board-head:hover {
+  filter: brightness(1.06);
+}
+
+.hall-board-head:focus-visible {
+  box-shadow: inset 0 0 0 2px rgba(232, 195, 122, 0.5);
+}
+
+.hall-board-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.hall-collapse-caret {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  display: grid;
+  place-items: center;
+  font-size: 10px;
+  opacity: 0.65;
+  transition: transform 0.18s ease, opacity 0.16s ease;
+}
+
+.hall-board:hover .hall-collapse-caret,
+.hall-my-card:hover .hall-collapse-caret {
+  opacity: 1;
+}
+
+.hall-board.collapsed .hall-collapse-caret,
+.hall-my-card.collapsed .hall-collapse-caret {
+  transform: rotate(-90deg);
+}
+
+.hall-board.collapsed .hall-board-head {
+  padding-bottom: 15px;
+}
+
+.hall-my-head {
+  width: 100%;
+  border: none;
+  background: transparent;
+  padding: 0;
+  font-family: inherit;
+  text-align: left;
+  color: inherit;
+  cursor: pointer;
+  outline: none;
+}
+
+.hall-my-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--hall-gold);
+}
+
+.hall-my-actions > .anticon {
+  font-size: 18px;
+}
+
+.hall-my-head:focus-visible .hall-collapse-caret {
+  opacity: 1;
+}
+
+.hall-my-card.collapsed .hall-my-head {
+  margin-bottom: 0;
+}
+
+/* ---------------------------------------------------------------- 侧栏折叠为图标条 */
+
+.hall-aside {
+  align-items: flex-end;
+}
+
+.hall-aside > section {
+  width: 100%;
+  transition: width 0.2s ease;
+}
+
+.hall-aside > section.collapsed {
+  flex: none;
+  width: 44px;
+}
+
+.hall-board.collapsed {
+  border-radius: 12px;
+  border-color: transparent;
+  background: linear-gradient(180deg, #152c42, #1b403f);
+}
+
+.hall-my-card.collapsed {
+  padding: 0;
+  border-radius: 12px;
+}
+
+.hall-rail-btn {
+  width: 100%;
+  min-height: 132px;
+  padding: 14px 0;
+  border: none;
+  border-radius: 12px;
+  background: transparent;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 20px;
+  cursor: pointer;
+  outline: none;
+  transition: background 0.16s ease;
+}
+
+.hall-board-rail {
+  color: #e8c37a;
+}
+
+.hall-board-rail:hover {
+  background: rgba(232, 195, 122, 0.12);
+}
+
+.hall-my-rail {
+  color: var(--hall-gold);
+}
+
+.hall-my-rail:hover {
+  background: var(--hall-gold-soft);
+}
+
+.hall-rail-btn:focus-visible {
+  box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--hall-gold) 45%, transparent);
+}
+
+/* ---------------------------------------------------------------- 侧栏展开/收起过渡 */
+
+.hall-panel-stack {
+  display: grid;
+  width: 100%;
+}
+
+.hall-panel-stack > * {
+  grid-area: 1 / 1;
+  min-width: 0;
+}
+
+.hall-panel-body {
+  display: grid;
+  grid-template-rows: 1fr;
+  min-height: 0;
+  opacity: 1;
+  transition: grid-template-rows 0.32s cubic-bezier(0.4, 0, 0.2, 1), opacity 0.24s ease;
+}
+
+.hall-panel-inner {
+  min-height: 0;
+  overflow: hidden;
+}
+
+.hall-board.collapsed .hall-panel-body,
+.hall-my-card.collapsed .hall-panel-body {
+  grid-template-rows: 0fr;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.hall-rail-btn {
+  align-self: stretch;
+  height: auto;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.22s ease, background 0.16s ease;
+}
+
+.hall-board.collapsed .hall-rail-btn,
+.hall-my-card.collapsed .hall-rail-btn {
+  opacity: 1;
+  pointer-events: auto;
+  transition-delay: 0.08s;
+}
+
+.hall-board {
+  transition: width 0.2s ease, background 0.25s ease;
+}
+
+.hall-my-card {
+  transition: width 0.2s ease, padding 0.28s ease;
+}
+
+/* ---------------------------------------------------------------- 树节点折叠过渡 */
+
+.hall-tree-expand {
+  display: grid;
+  grid-template-rows: 1fr;
+  opacity: 1;
+  transition: grid-template-rows 0.3s cubic-bezier(0.4, 0, 0.2, 1), opacity 0.22s ease;
+}
+
+.hall-tree-expand > .hall-tree-expand-inner {
+  min-height: 0;
+  overflow: hidden;
+}
+
+.hall-tree-expand.closed {
+  grid-template-rows: 0fr;
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* 侧栏面板折叠时的过渡（与展开保持同一曲线） */
+.hall-board .hall-panel-body,
+.hall-my-card .hall-panel-body {
+  transition: grid-template-rows 0.34s cubic-bezier(0.4, 0, 0.2, 1), opacity 0.26s ease;
+}
+
+.hall-board.collapsed .hall-panel-body,
+.hall-my-card.collapsed .hall-panel-body {
+  transition: grid-template-rows 0.34s cubic-bezier(0.4, 0, 0.2, 1), opacity 0.26s ease;
+}
+
+.hall-tree-expand {
+  display: block;
+  grid-template-rows: none;
+  opacity: 1;
+  transition: none;
+}
+
+.hall-tree-expand > .hall-tree-expand-inner {
+  min-height: 0;
+  overflow: visible;
+}
+
+/* ---------------------------------------------------------------- 折叠动效稳定性修正 */
+
+.hall-aside > section {
+  transition: width 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.hall-board {
+  transition: width 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.hall-my-card {
+  transition: width 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.hall-rail-btn {
+  transition: opacity 0.2s ease, background 0.16s ease;
+}
+
+.hall-board.collapsed .hall-rail-btn,
+.hall-my-card.collapsed .hall-rail-btn {
+  transition-delay: 0s;
+}
+
+.hall-board .hall-panel-body,
+.hall-my-card .hall-panel-body {
+  transition: grid-template-rows 0.34s cubic-bezier(0.4, 0, 0.2, 1), opacity 0.2s ease;
+}
+
+.hall-board.collapsed .hall-panel-body,
+.hall-my-card.collapsed .hall-panel-body {
+  transition: grid-template-rows 0.34s cubic-bezier(0.4, 0, 0.2, 1), opacity 0.2s ease;
+}
+
+/* ---------------------------------------------------------------- 侧栏图标化后主区自适应填充 */
+
+.hall-layout {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.hall-aside {
+  width: 316px;
+  transition: width 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+@media (max-width: 1220px) and (min-width: 1081px) {
+  .hall-aside {
+    width: 288px;
+  }
+}
+
+@media (min-width: 1081px) {
+  .hall-aside:not(:has(> section:not(.collapsed))) {
+    width: 44px;
+  }
+}
+
+@media (max-width: 1080px) {
+  .hall-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .hall-aside {
+    width: auto;
   }
 }
