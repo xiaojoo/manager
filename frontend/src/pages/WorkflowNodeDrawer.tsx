@@ -4,24 +4,40 @@ import { Modal } from 'antd';
 import { useNavigate } from 'react-router-dom';
 import {
   ApartmentOutlined,
+  AuditOutlined,
   CheckCircleOutlined,
+  CheckSquareOutlined,
   ClockCircleOutlined,
+  CloseCircleOutlined,
   CloseOutlined,
   CodeOutlined,
   CopyOutlined,
+  EditOutlined,
+  ExperimentOutlined,
+  FieldTimeOutlined,
   FileTextOutlined,
   IdcardOutlined,
+  InboxOutlined,
   InfoCircleOutlined,
   MessageOutlined,
+  PauseCircleOutlined,
+  PlayCircleOutlined,
+  PlusCircleOutlined,
   ProjectOutlined,
+  RedoOutlined,
   RightOutlined,
   RocketOutlined,
+  RollbackOutlined,
   SafetyCertificateOutlined,
+  ScheduleOutlined,
+  SendOutlined,
   SolutionOutlined,
+  StopOutlined,
   SwapOutlined,
   SyncOutlined,
   TeamOutlined,
   UserOutlined,
+  UserSwitchOutlined,
 } from '@ant-design/icons';
 import dayjs from 'dayjs';
 import { topologyApi } from '../api/endpoints';
@@ -31,6 +47,7 @@ import type {
   EvaluationBundleResponse,
   HrWorkflowEventNode,
   ProjectResponse,
+  WorkflowStageNode,
   WorkflowTaskNode,
 } from '../api/types';
 import { PROJECT_ROLE_META, PRIORITY_META } from '../ui/meta';
@@ -91,6 +108,67 @@ function lineKind(line: string): string {
   if (line.startsWith('+')) return '+';
   if (line.startsWith('-')) return '-';
   return 'plain';
+}
+
+/** 交付动态流转明细左侧图标：按阶段类型与状态区分（待处理 / 返工 / 各业务动作） */
+function stageIcon(stage: WorkflowStageNode): ReactNode {
+  if (stage.state === 'pending') return <ClockCircleOutlined />;
+  if (stage.state === 'rework') return <RollbackOutlined />;
+  const label = stage.label ?? '';
+  switch (stage.key) {
+    case 'REQUEST':
+      return <PlusCircleOutlined />;
+    case 'CODE':
+      return <CodeOutlined />;
+    case 'RELEASE':
+      return <RocketOutlined />;
+    case 'TEST':
+      return label.includes('退回') ? <RollbackOutlined /> : <CheckCircleOutlined />;
+    case 'FEEDBACK_SUBMITTED':
+      return <MessageOutlined />;
+    case 'PROGRESS_UPDATED':
+      return <FieldTimeOutlined />;
+    case 'ASSIGNED':
+      return <UserSwitchOutlined />;
+    case 'CLAIMED':
+      return <UserOutlined />;
+    case 'TRANSFERRED':
+      return <SwapOutlined />;
+    case 'COMMENTED':
+      return <MessageOutlined />;
+    case 'WITHDRAWN':
+      return <RollbackOutlined />;
+    case 'REOPENED':
+      return <RedoOutlined />;
+    case 'UPDATED':
+      return <EditOutlined />;
+    case 'EVALUATION_SAVED':
+      return <AuditOutlined />;
+    case 'CHECKLIST_UPDATED':
+      return <CheckSquareOutlined />;
+    default:
+      break;
+  }
+  if (label === '需求发起') return <PlusCircleOutlined />;
+  if (label === '代码变更') return <CodeOutlined />;
+  if (label === '发布' || label === '发布标记') return <RocketOutlined />;
+  if (label === '交付反馈') return <MessageOutlined />;
+  if (label === '登记工时') return <FieldTimeOutlined />;
+  if (label === '分派任务') return <UserSwitchOutlined />;
+  if (label === '领取任务') return <UserOutlined />;
+  if (label === '转派任务') return <SwapOutlined />;
+  if (label === '提交需求') return <SendOutlined />;
+  if (label === '开始分诊') return <ScheduleOutlined />;
+  if (label === '待领取') return <InboxOutlined />;
+  if (label === '进行中') return <PlayCircleOutlined />;
+  if (label === '提交验收') return <ExperimentOutlined />;
+  if (label === '已完成') return <CheckCircleOutlined />;
+  if (label === '已拒绝') return <StopOutlined />;
+  if (label === '挂起') return <PauseCircleOutlined />;
+  if (label === '返工') return <RollbackOutlined />;
+  if (label === '取消') return <CloseCircleOutlined />;
+  if (label === '草稿') return <FileTextOutlined />;
+  return <CheckCircleOutlined />;
 }
 
 function PatchViewer({ taskId, changeId, path, hasPatch }: { taskId: number; changeId: number; path?: string; hasPatch: boolean }) {
@@ -778,7 +856,7 @@ export default function WorkflowNodeDrawer({ target, ctx, onClose, onTarget, onD
               <div className="wf-list">
                 {[...stages].reverse().map((stage, index) => (
                   <div className="wf-row" key={`${stage.key}-${index}`} style={{ cursor: 'default' }}>
-                    <span className="ic">{stage.state === 'pending' ? <ClockCircleOutlined /> : stage.state === 'rework' ? <SyncOutlined /> : <CheckCircleOutlined />}</span>
+                    <span className={`ic ${stage.state}`}>{stageIcon(stage)}</span>
                     <span className="info">
                       <strong>{stage.label}</strong>
                       <small>

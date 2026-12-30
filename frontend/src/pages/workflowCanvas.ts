@@ -70,9 +70,9 @@ export type CardTone = 'green' | 'warn' | 'pink' | 'pending';
 
 export interface RegionSpec {
   zone: string;
-  tab: string;
+  tab?: string;
   name: string;
-  sub: string;
+  sub?: string;
   left: number;
   top: number;
   width: number;
@@ -95,6 +95,8 @@ export interface CardSpec {
   tip?: string;
   /** 该节点涉及的真实发生时间；时间筛选开启时，所有时间都不在范围内则置灰 */
   dates?: Array<string | null | undefined>;
+  /** 卡片所属任务；多任务共享拓扑中用于把详情与下钻关联到正确任务 */
+  taskId?: number | null;
 }
 
 export interface WireSpec {
@@ -126,6 +128,9 @@ export interface CanvasModel {
   labels: WireLabel[];
   dots: string[];
   shield?: ShieldSpec;
+  /** 画布尺寸（横向流水线等自定义画布按内容自适应；缺省使用 STAGE_WIDTH / STAGE_HEIGHT） */
+  width?: number;
+  height?: number;
 }
 
 export interface BuildContext {
@@ -154,8 +159,9 @@ export function taskActivityDates(task: WorkflowTaskNode): string[] {
 }
 
 export function curve(x1: number, y1: number, x2: number, y2: number): string {
-  const dx = Math.max(26, Math.abs(x2 - x1) * 0.42);
-  return `M${x1} ${y1} C${x1 + dx} ${y1} ${x2 - dx} ${y2} ${x2} ${y2}`;
+  // 对称中点控制柄：两端水平切线，形成圆润的 S 形圆弧连线，不再因横向间距小而交叉回折
+  const mx = (x1 + x2) / 2;
+  return `M${x1} ${y1} C${mx} ${y1} ${mx} ${y2} ${x2} ${y2}`;
 }
 
 function box(left: number, top: number, width: number, height: number): CSSProperties {
@@ -214,10 +220,10 @@ export function buildTaskCanvas(ctx: BuildContext): CanvasModel | null {
   const { task, bundle, hrEvents } = ctx;
   if (!task) return null;
   const regions: RegionSpec[] = [
-    { zone: 'origin', tab: '1', name: '任务发起', sub: '提出人 · 业务负责人 · 所属项目', left: 10, top: 96, width: 300, height: 300 },
+    { zone: 'origin', tab: '1', name: '任务发起', sub: 'HR 流程 · 提出人 · 业务负责人 · 所属项目', left: 10, top: 96, width: 300, height: 400 },
     { zone: 'execute', tab: '2', name: '交付执行', sub: '任务核心 · 执行人 · 协作参与者 · 代码变更', left: 380, top: 12, width: 545, height: 380 },
     { zone: 'delivery', tab: '3', name: '测试 · 发布', sub: '验收人 · 发布人 · 交付反馈', left: 965, top: 30, width: 320, height: 480 },
-    { zone: 'flow', tab: '4', name: '流程与组织', sub: 'HR 流程 · 交付动态', left: 380, top: 425, width: 545, height: 120 },
+    { zone: 'flow', tab: '4', name: '流程与组织', sub: '交付动态', left: 380, top: 425, width: 545, height: 120 },
   ];
 
   const latestTest = latestTestStage(task);
@@ -243,12 +249,24 @@ export function buildTaskCanvas(ctx: BuildContext): CanvasModel | null {
 
   /* ---------- 1. 任务发起 ---------- */
   cards.push({
+    id: 'hr',
+    zone: 'origin',
+    title: `HR 流程 · ${hrEvents.length} 条`,
+    sub: latestHr ? `${latestHr.title} · ${hrStatusLabel(latestHr.status)}` : '暂无 HR 流程记录',
+    icon: ic(TeamOutlined),
+    style: box(26, 152, 268, 62),
+    className: 'sm',
+    drill: { kind: 'hr' },
+    target: { kind: 'hrSummary' },
+    dates: hrEvents.map((event) => event.occurredAt),
+  });
+  cards.push({
     id: 'requester',
     zone: 'origin',
     title: `发起者 · ${task.requester?.name ?? '未记录'}`,
     sub: task.requester ? `${task.requester.title ?? '员工'} · ${day(task.createdAt)} 发起` : '暂无发起人记录',
     icon: ic(FileTextOutlined),
-    style: box(26, 152, 268, 68),
+    style: box(26, 238, 268, 68),
     tone: task.requester ? undefined : 'pending',
     target: { kind: 'person', person: task.requester, role: '发起者' },
     dates: ds(task.createdAt),
@@ -259,7 +277,7 @@ export function buildTaskCanvas(ctx: BuildContext): CanvasModel | null {
     title: `业务负责人 · ${task.businessOwner?.name ?? '未指定'}`,
     sub: task.businessOwner ? `${task.businessOwner.title ?? '员工'} · 业务口径` : '未指定业务负责人',
     icon: ic(UserOutlined),
-    style: box(26, 232, 268, 68),
+    style: box(26, 318, 268, 68),
     tone: task.businessOwner ? undefined : 'pending',
     target: { kind: 'person', person: task.businessOwner, role: '业务负责人' },
   });
@@ -269,7 +287,7 @@ export function buildTaskCanvas(ctx: BuildContext): CanvasModel | null {
     title: `项目 · ${task.projectName ?? '未归属'} `,
     sub: `${task.projectCode ?? '—'} · 任务 #${task.id}`,
     icon: ic(ProjectOutlined),
-    style: box(26, 312, 268, 68),
+    style: box(26, 398, 268, 68),
     target: { kind: 'project' },
   });
 
@@ -390,54 +408,42 @@ export function buildTaskCanvas(ctx: BuildContext): CanvasModel | null {
 
   /* ---------- 4. 流程与组织 ---------- */
   cards.push({
-    id: 'hr',
-    zone: 'flow',
-    title: `HR 流程 · ${hrEvents.length} 条`,
-    sub: latestHr ? `${latestHr.title} · ${hrStatusLabel(latestHr.status)}` : '暂无 HR 流程记录',
-    icon: ic(TeamOutlined),
-    style: box(398, 472, 250, 58),
-    className: 'sm',
-    drill: { kind: 'hr' },
-    target: { kind: 'hrSummary' },
-    dates: hrEvents.map((event) => event.occurredAt),
-  });
-  cards.push({
     id: 'stages',
     zone: 'flow',
     title: `交付动态 · ${timedStages.length} 步`,
     sub: latestStage ? `${latestStage.label} · ${latestStage.actorName ?? '系统'}` : '暂无交付动态',
     icon: ic(HistoryOutlined),
-    style: box(664, 472, 248, 58),
+    style: box(528, 472, 248, 58),
     className: 'sm',
     target: { kind: 'stages' },
     dates: timedStages.map((stage) => stage.occurredAt),
   });
 
+  const taskWires: WireSpec[] = [
+    { d: 'M294 272 C312 272 312 232 324 236' },
+    { d: 'M294 352 C308 352 314 252 324 250' },
+    { d: 'M294 432 C312 432 312 264 324 258' },
+    { d: 'M378 246 C414 246 446 186 487 168', blue: true },
+    { d: 'M817 150 C860 150 916 132 985 148', blue: true },
+    { d: 'M817 186 C870 206 930 242 985 256' },
+    { d: 'M817 205 C872 240 930 322 985 362', thin: true },
+    { d: 'M160 214 V238', blue: true },
+    { d: 'M690 228 C740 330 652 392 652 472', thin: true },
+    { d: 'M1125 196 V320', thin: true },
+  ];
   return {
     key: `task-${task.id}`,
     regions: baseRegions({ regions }),
     cards,
-    wires: [
-      { d: 'M294 186 C312 186 312 232 324 236' },
-      { d: 'M294 266 C308 266 314 252 324 250' },
-      { d: 'M294 346 C312 346 312 264 324 258' },
-      { d: 'M378 246 C414 246 446 186 487 168', blue: true },
-      { d: 'M817 150 C860 150 916 132 985 148', blue: true },
-      { d: 'M817 186 C870 206 930 242 985 256' },
-      { d: 'M817 205 C872 240 930 322 985 362', thin: true },
-      { d: 'M600 228 C588 320 523 380 523 472' },
-      { d: 'M690 228 C740 330 788 392 788 472', thin: true },
-      { d: 'M1125 196 V320', thin: true },
-    ],
+    wires: taskWires,
     labels: [
       { text: '指派', x: 420, y: 200, blue: true },
       { text: '验收', x: 932, y: 140, blue: true },
       { text: '发布', x: 932, y: 236 },
       { text: '反馈', x: 932, y: 334, blue: true },
-      { text: 'HR', x: 536, y: 378 },
-      { text: '动态', x: 754, y: 372, blue: true },
+      { text: '动态', x: 716, y: 372, blue: true },
     ],
-    dots: ['M378 246 C414 246 446 186 487 168', 'M817 150 C860 150 916 132 985 148'],
+    dots: taskWires.map((wire) => wire.d),
     shield: {
       left: 324,
       top: 219,
@@ -448,16 +454,540 @@ export function buildTaskCanvas(ctx: BuildContext): CanvasModel | null {
   };
 }
 
+export interface SharedCanvasContext {
+  tasks: WorkflowTaskNode[];
+  bundles: Record<number, EvaluationBundleResponse | null>;
+  hrEvents: HrWorkflowEventNode[];
+  employee: EmployeeWorkflowTopologyResponse['employee'];
+}
+
+/** 多任务横向流水线布局：每个任务一条泳道；泳道高度按「执行人 / 参与者 / 代码变更」三张分支卡计算 */
+export const SHARED_STAGE_WIDTH = 1470;
+export const SHARED_LANE_CARD_H = 80;
+export const SHARED_BRANCH_CARD_H = 52;
+export const SHARED_BRANCH_GAP = 10;
+export const SHARED_LANE_H = SHARED_BRANCH_CARD_H * 3 + SHARED_BRANCH_GAP * 2;
+export const SHARED_LANE_PITCH = SHARED_LANE_H + 24;
+
+/** 多任务共享拓扑的舞台高度：任务泳道越多，画布顺势增高 */
+export function sharedCanvasHeightFor(taskCount: number): number {
+  return Math.max(380, taskCount * SHARED_LANE_PITCH + 80);
+}
+
+/** 第 index 条任务泳道的顶部 y 坐标（所有泳道整体垂直居中） */
+export function sharedLaneTop(index: number, taskCount: number): number {
+  const height = sharedCanvasHeightFor(taskCount);
+  const contentH = taskCount * SHARED_LANE_PITCH - (SHARED_LANE_PITCH - SHARED_LANE_H);
+  const base = Math.max(30, (height - contentH) / 2);
+  return base + index * SHARED_LANE_PITCH;
+}
+
+/** 第 index 条任务泳道的垂直中心线 */
+export function sharedLaneCenterY(index: number, taskCount: number): number {
+  return sharedLaneTop(index, taskCount) + SHARED_LANE_H / 2;
+}
+
+interface SharedGroup {
+  key: string;
+  title: string;
+  sub: string;
+  icon: ReactNode;
+  tone?: CardTone;
+  target: NodeTarget;
+  tip?: string;
+  dates: string[];
+  taskIds: number[];
+}
+
+function groupBy<T>(
+  tasks: WorkflowTaskNode[],
+  keyOf: (task: WorkflowTaskNode) => string,
+  build: (key: string, items: WorkflowTaskNode[]) => T,
+): T[] {
+  const map = new Map<string, WorkflowTaskNode[]>();
+  for (const task of tasks) {
+    const key = keyOf(task);
+    const list = map.get(key);
+    if (list) list.push(task);
+    else map.set(key, [task]);
+  }
+  return Array.from(map.entries()).map(([key, items]) => build(key, items));
+}
+
+const taskRefs = (items: WorkflowTaskNode[]) => items.map((item) => `#${item.id}`).join('、');
+
+/** 泳道内六列横向位置：交付动态 → 任务核心 → 执行人/参与者/代码变更 → 测试/验收 → 最终发布 → 交付反馈 */
+const LANE_X = {
+  stages: { left: 310, width: 150 },
+  task: { left: 476, width: 196 },
+  branch: { left: 688, width: 186 },
+  test: { left: 890, width: 170 },
+  release: { left: 1076, width: 172 },
+  feedback: { left: 1264, width: 172 },
+} as const;
+
+/**
+ * 多任务共享拓扑（横向流水线）：
+ * 左侧「任务发起」按相同的人 / 项目合并为公共卡片（HR 流程在发起者正上方），统一连到任务盾牌；
+ * 盾牌右侧按任务分支成多条泳道，每条泳道横向走过 交付动态 → 任务核心 →（执行人 / 参与者 / 代码变更）→ 测试/验收 → 最终发布 → 交付反馈。
+ */
+export function buildSharedTaskCanvas(ctx: SharedCanvasContext): CanvasModel | null {
+  const { tasks, bundles, hrEvents } = ctx;
+  if (tasks.length === 0) return null;
+
+  const height = sharedCanvasHeightFor(tasks.length);
+  const laneTopAt = (index: number) => sharedLaneTop(index, tasks.length);
+  const blockTop = laneTopAt(0);
+  const blockBottom = laneTopAt(tasks.length - 1) + SHARED_LANE_CARD_H;
+  const shieldLeft = 236;
+  const shieldTop = (blockTop + blockBottom) / 2 - 27;
+  const shieldCenterY = shieldTop + 27;
+
+  const cards: CardSpec[] = [];
+  const wires: WireSpec[] = [];
+
+  /* ---------- 右侧：每条任务一条横向泳道 ---------- */
+  tasks.forEach((task, index) => {
+    const y = laneTopAt(index);
+    // 主线上卡片（交付动态 / 任务 / 测试 / 发布 / 反馈）在泳道内垂直居中，分支卡围绕中线排布
+    const cardTop = y + (SHARED_LANE_H - SHARED_LANE_CARD_H) / 2;
+    const cy = y + SHARED_LANE_H / 2;
+    const sLabel = statusLabel(task.status);
+    const timedStages = task.stages.filter((stage) => !!stage.occurredAt);
+    const latestStage = timedStages[timedStages.length - 1];
+    const latestTest = latestTestStage(task);
+    const rounds = task.stages.filter((stage) => stage.key === 'TEST').length;
+    const actor = latestTest?.actorName ?? task.tester?.name ?? '待验收';
+    const latestRelease = task.releases[0];
+    const feedback = bundles[task.id]?.feedback ?? null;
+    const latestChange = task.codeChanges[0];
+    const others = task.participants.filter((person) => person.id !== task.assignee?.id);
+
+    // 发起者 / 业务负责人 / 执行人已有独立位置，这里只把其余真实参与者视为「参与者」数据
+    const realParticipants = others.filter(
+      (person) => person.id !== task.requester?.id && person.id !== task.businessOwner?.id,
+    );
+
+    // 只渲染有数据的环节：没有对应内容的任务不显示占位卡片
+    const showAssignee = !!task.assignee;
+    const showParticipants = realParticipants.length > 0;
+    const showCode = task.codeChanges.length > 0;
+    const showTest = rounds > 0 || !!task.tester;
+    const showRelease = task.releases.length > 0;
+    const showFeedback = !!feedback
+      || task.stages.some((stage) => stage.key === 'FEEDBACK_SUBMITTED' && !!stage.occurredAt);
+
+    // 交付动态
+    cards.push({
+      id: `stages-${task.id}`,
+      zone: 'flow',
+      title: `交付动态 · ${timedStages.length} 步`,
+      sub: latestStage ? `${latestStage.label} · ${latestStage.actorName ?? '系统'}` : '暂无交付动态',
+      icon: ic(HistoryOutlined),
+      style: box(LANE_X.stages.left, cardTop, LANE_X.stages.width, SHARED_LANE_CARD_H),
+      className: 'sm shared',
+      target: { kind: 'stages' },
+      taskId: task.id,
+      dates: timedStages.map((stage) => stage.occurredAt),
+    });
+
+    // 任务核心
+    cards.push({
+      id: `task-${task.id}`,
+      zone: 'execute',
+      title: task.title,
+      sub: `#${task.id} · ${sLabel} · ${priorityLabel(task.priority)}优先级`,
+      icon: ic(ApartmentOutlined),
+      style: box(LANE_X.task.left, cardTop, LANE_X.task.width, SHARED_LANE_CARD_H),
+      className: 'task-row shared',
+      target: { kind: 'task' },
+      taskId: task.id,
+      tip: task.title,
+      dates: taskActivityDates(task),
+    });
+
+    // 分支列（执行人 / 参与者 / 代码变更）：只保留有数据的卡片，整体在泳道内垂直居中
+    const branchCards: Array<Omit<CardSpec, 'style'>> = [];
+
+    // 执行人
+    if (showAssignee) {
+      branchCards.push({
+        id: `assignee-${task.id}`,
+        zone: 'execute',
+        title: `执行人 · ${task.assignee!.name}`,
+        sub: task.assignee!.title ?? '执行人',
+        icon: ic(UserOutlined),
+        className: 'sm shared',
+        target: { kind: 'person', person: task.assignee!, role: '当前执行人' },
+        taskId: task.id,
+      });
+    }
+
+    // 参与者
+    if (showParticipants) {
+      branchCards.push({
+        id: `participants-${task.id}`,
+        zone: 'execute',
+        title: `参与者 · ${task.participants.length} 人`,
+        sub: others.map((person) => person.name).join('、'),
+        icon: ic(TeamOutlined),
+        className: 'sm shared',
+        target: { kind: 'participants' },
+        taskId: task.id,
+        tip: task.participants.map((person) => `${person.name}（${person.role}）`).join('、'),
+      });
+    }
+
+    // 代码变更
+    if (showCode) {
+      branchCards.push({
+        id: `code-${task.id}`,
+        zone: 'execute',
+        title: `代码变更 · ${task.codeChanges.length}`,
+        sub: latestChange
+          ? `${sha8(latestChange.commitSha)} · ${latestChange.changedFiles} 文件 +${latestChange.insertedLines} −${latestChange.deletedLines}`
+          : '暂无代码提交',
+        icon: ic(CodeOutlined),
+        className: 'sm shared',
+        drill: { kind: 'code-list' },
+        target: { kind: 'codeList' },
+        taskId: task.id,
+        tip: latestChange ? `${sha8(latestChange.commitSha)} · ${latestChange.title}` : '暂无代码提交',
+        dates: task.codeChanges.map((change) => change.occurredAt),
+      });
+    }
+
+    const branchStackH = branchCards.length * SHARED_BRANCH_CARD_H
+      + Math.max(0, branchCards.length - 1) * SHARED_BRANCH_GAP;
+    const branchStartTop = cy - branchStackH / 2;
+    const branchCenters: number[] = [];
+    branchCards.forEach((card, branchIndex) => {
+      const top = branchStartTop + branchIndex * (SHARED_BRANCH_CARD_H + SHARED_BRANCH_GAP);
+      branchCenters.push(top + SHARED_BRANCH_CARD_H / 2);
+      cards.push({ ...card, style: box(LANE_X.branch.left, top, LANE_X.branch.width, SHARED_BRANCH_CARD_H) });
+    });
+
+    // 主线后续卡片：测试 / 验收 → 最终发布 → 交付反馈（没有数据的环节不显示）
+    const mainAfter: Array<{ left: number; width: number }> = [];
+
+    // 测试 / 验收：每个任务独立一张，不合并
+    if (showTest) {
+      cards.push({
+        id: `test-${task.id}`,
+        zone: 'delivery',
+        title: `测试 / 验收 · ${actor}`,
+        sub: `#${task.id} · 共 ${rounds} 轮${latestTest ? ` · ${latestTest.label}` : ''}`,
+        icon: ic(SafetyCertificateOutlined),
+        style: box(LANE_X.test.left, cardTop, LANE_X.test.width, SHARED_LANE_CARD_H),
+        className: 'sm shared',
+        tone: testTone(latestTest),
+        target: { kind: 'test', recordId: latestTest?.recordId ?? null },
+        taskId: task.id,
+        dates: task.stages.filter((stage) => stage.key === 'TEST').map((stage) => stage.occurredAt),
+      });
+      mainAfter.push({ left: LANE_X.test.left, width: LANE_X.test.width });
+    }
+
+    // 最终发布
+    if (showRelease) {
+      cards.push({
+        id: `release-${task.id}`,
+        zone: 'delivery',
+        title: `最终发布 · ${latestRelease.releaseTag}`,
+        sub: `${latestRelease.publisherName} · ${day(latestRelease.releasedAt)}`,
+        icon: ic(RocketOutlined),
+        style: box(LANE_X.release.left, cardTop, LANE_X.release.width, SHARED_LANE_CARD_H),
+        className: 'sm shared',
+        tone: 'green',
+        drill: { kind: 'release', releaseId: latestRelease.id },
+        target: { kind: 'release', releaseId: latestRelease.id },
+        taskId: task.id,
+        dates: task.releases.map((release) => release.releasedAt),
+      });
+      mainAfter.push({ left: LANE_X.release.left, width: LANE_X.release.width });
+    }
+
+    // 交付反馈
+    if (showFeedback) {
+      cards.push({
+        id: `feedback-${task.id}`,
+        zone: 'delivery',
+        title: feedback ? '交付反馈 · 已评价' : '交付反馈 · 待评价',
+        sub: feedback
+          ? `满意 ${feedback.satisfactionScore} / 及时 ${feedback.timelinessScore} · ${feedback.requesterName}`
+          : '等待提出人反馈',
+        icon: ic(MessageOutlined),
+        style: box(LANE_X.feedback.left, cardTop, LANE_X.feedback.width, SHARED_LANE_CARD_H),
+        className: 'sm shared',
+        target: { kind: 'feedback' },
+        taskId: task.id,
+        dates: ds(
+          ...task.stages.filter((stage) => stage.key === 'FEEDBACK_SUBMITTED').map((stage) => stage.occurredAt),
+          feedback?.createdAt,
+        ),
+      });
+      mainAfter.push({ left: LANE_X.feedback.left, width: LANE_X.feedback.width });
+    }
+
+    // 盾牌 → 交付动态 → 任务 →（执行人 / 参与者 / 代码变更）→ 测试/验收 → 发布 → 反馈
+    const enter = curve(shieldLeft + 54, shieldCenterY, LANE_X.stages.left, cy);
+    wires.push({ d: enter, blue: true, thin: true });
+
+    const taskRight = LANE_X.task.left + LANE_X.task.width;
+    const branchLeft = LANE_X.branch.left;
+    const branchRight = LANE_X.branch.left + LANE_X.branch.width;
+    const chain: Array<{ d: string; blue?: boolean }> = [
+      { d: `M${LANE_X.stages.left + LANE_X.stages.width} ${cy} H${LANE_X.task.left}`, blue: true },
+    ];
+
+    // 任务之后的第一个主线卡片（缺环节时自动跳过）
+    const nextMain = mainAfter[0] ?? null;
+    if (branchCenters.length > 0) {
+      // 任务卡向右分出支线到各分支卡，分支卡再汇入下一个主线卡片
+      branchCenters.forEach((by) => {
+        chain.push({
+          d: Math.abs(by - cy) < 1
+            ? `M${taskRight} ${cy} H${branchLeft}`
+            : `M${taskRight} ${cy} C${taskRight + 8} ${cy} ${branchLeft - 8} ${by} ${branchLeft} ${by}`,
+        });
+      });
+      if (nextMain) {
+        branchCenters.forEach((by) => {
+          chain.push({
+            d: Math.abs(by - cy) < 1
+              ? `M${branchRight} ${cy} H${nextMain.left}`
+              : `M${branchRight} ${by} C${branchRight + 8} ${by} ${nextMain.left - 8} ${cy} ${nextMain.left} ${cy}`,
+          });
+        });
+      }
+    } else if (nextMain) {
+      chain.push({ d: `M${taskRight} ${cy} H${nextMain.left}`, blue: true });
+    }
+
+    mainAfter.forEach((item, mainIndex) => {
+      const next = mainAfter[mainIndex + 1];
+      if (next) chain.push({ d: `M${item.left + item.width} ${cy} H${next.left}`, blue: true });
+    });
+
+    chain.forEach((wire) => {
+      wires.push({ d: wire.d, blue: wire.blue, thin: true });
+    });
+  });
+
+  /* ---------- 左侧：任务发起（HR 流程在发起者正上方，发起者 / 负责人 / 项目按相同的人合并） ---------- */
+  const originGroups: SharedGroup[] = [
+    ...groupBy<SharedGroup>(tasks, (t) => `req-${t.requester?.id ?? 'none'}`, (_, items) => {
+      const person = items[0].requester ?? null;
+      return {
+        key: `origin-req-${person?.id ?? 'none'}`,
+        title: `发起者 · ${person?.name ?? '未记录'}`,
+        sub: `${taskRefs(items)} · ${items.length} 项`,
+        icon: ic(FileTextOutlined),
+        tone: person ? undefined : 'pending',
+        target: personFromTask(items[0], person?.name, '发起者'),
+        dates: ds(...items.map((item) => item.createdAt)),
+        taskIds: items.map((item) => item.id),
+      };
+    }),
+    ...groupBy<SharedGroup>(tasks, (t) => `own-${t.businessOwner?.id ?? 'none'}`, (_, items) => {
+      const person = items[0].businessOwner ?? null;
+      return {
+        key: `origin-own-${person?.id ?? 'none'}`,
+        title: `业务负责人 · ${person?.name ?? '未指定'}`,
+        sub: `${taskRefs(items)} · ${items.length} 项`,
+        icon: ic(UserOutlined),
+        tone: person ? undefined : 'pending',
+        target: personFromTask(items[0], person?.name, '业务负责人'),
+        dates: ds(...items.map((item) => item.createdAt)),
+        taskIds: items.map((item) => item.id),
+      };
+    }),
+    ...groupBy<SharedGroup>(tasks, (t) => `proj-${t.projectId ?? 'none'}`, (_, items) => ({
+      key: `origin-proj-${items[0].projectId ?? 'none'}`,
+      title: `项目 · ${items[0].projectName ?? '未归属'}`,
+      sub: `${items[0].projectCode ?? '—'} · ${taskRefs(items)}`,
+      icon: ic(ProjectOutlined),
+      target: { kind: 'project' },
+      dates: ds(...items.map((item) => item.createdAt)),
+      taskIds: items.map((item) => item.id),
+    })),
+  ].slice(0, 9);
+
+  // HR 流程在发起者正上方；整列（HR + 发起者 / 业务负责人 / 项目）在画布左侧垂直居中
+  const hrH = 48;
+  const originGap = 6;
+  const columnGap = 20;
+  const originCount = Math.max(1, originGroups.length);
+  const columnAvail = Math.max(240, height - 40);
+  const originH = Math.max(
+    32,
+    Math.min(54, (columnAvail - hrH - columnGap - (originCount - 1) * originGap) / originCount),
+  );
+  const columnH = hrH + columnGap + originCount * originH + (originCount - 1) * originGap;
+  const hrTop = Math.max(24, (height - columnH) / 2);
+  const firstGroupTop = hrTop + hrH + columnGap;
+
+  originGroups.forEach((group, index) => {
+    const y = firstGroupTop + index * (originH + originGap);
+    cards.push({
+      id: group.key,
+      zone: 'origin',
+      title: group.title,
+      sub: group.sub,
+      icon: group.icon,
+      style: box(20, y, 180, originH),
+      className: 'sm shared',
+      tone: group.tone,
+      target: group.target,
+      tip: group.tip,
+      taskId: group.taskIds[0] ?? null,
+      dates: group.dates,
+    });
+    const cy = y + originH / 2;
+    const d = curve(200, cy, shieldLeft, shieldCenterY);
+    wires.push({ d, blue: group.key.includes('proj') || group.key.includes('req'), thin: true });
+  });
+
+  const latestHr = hrEvents[0];
+  cards.push({
+    id: 'hr',
+    zone: 'origin',
+    title: `HR 流程 · ${hrEvents.length} 条`,
+    sub: latestHr ? `${latestHr.title} · ${hrStatusLabel(latestHr.status)}` : '暂无 HR 流程记录',
+    icon: ic(TeamOutlined),
+    style: box(20, hrTop, 180, hrH),
+    className: 'sm shared',
+    drill: { kind: 'hr' },
+    target: { kind: 'hrSummary' },
+    taskId: tasks[0].id,
+    dates: hrEvents.map((event) => event.occurredAt),
+  });
+  // HR 流程 → 发起者 的竖向连线
+  wires.push({ d: `M110 ${hrTop + hrH} V${firstGroupTop}`, blue: true });
+
+  return {
+    key: `shared-${tasks.map((task) => task.id).join('-')}`,
+    regions: [],
+    cards,
+    wires,
+    labels: [],
+    // 每条连线都配一个沿路径移动的小球
+    dots: wires.map((wire) => wire.d),
+    shield: {
+      left: shieldLeft,
+      top: shieldTop,
+      icon: ic(ApartmentOutlined),
+      label: `共 ${tasks.length} 项任务`,
+      target: { kind: 'task' },
+    },
+  };
+}
+
 /** 下钻一级：某任务的全部代码提交。 */
+/** 下钻横向流水线：统一尺寸卡片 + 固定间隙，所有下钻画布共用同一套排布 */
+type FlowCard = Omit<CardSpec, 'style'>;
+
+const FLOW_HEIGHT = 560;
+const FLOW_ORIGIN_LEFT = 20;
+const FLOW_ORIGIN_WIDTH = 248;
+const FLOW_CARD_HEIGHT = 80;
+const FLOW_ORIGIN_GAP = 12;
+const FLOW_SHIELD_SIZE = 54;
+const FLOW_SHIELD_GAP = 44;
+const FLOW_CHAIN_WIDTH = 248;
+const FLOW_CHAIN_GAP = 44;
+const FLOW_PAD = 28;
+
+interface FlowCanvasInput {
+  key: string;
+  /** 左侧纵向排列的身份 / 概览卡 */
+  origin: FlowCard[];
+  /** 盾牌右侧横向流水线卡片，间隙保持一致 */
+  chain: FlowCard[];
+  shield: { icon: ReactNode; label: string; target: NodeTarget };
+}
+
+function buildFlowCanvas(input: FlowCanvasInput): CanvasModel {
+  const { origin, chain, shield } = input;
+  const midY = FLOW_HEIGHT / 2;
+  const cards: CardSpec[] = [];
+
+  const originHeight = origin.length * FLOW_CARD_HEIGHT + Math.max(0, origin.length - 1) * FLOW_ORIGIN_GAP;
+  const originTop = midY - originHeight / 2;
+  origin.forEach((card, index) => {
+    cards.push({
+      ...card,
+      style: box(
+        FLOW_ORIGIN_LEFT,
+        originTop + index * (FLOW_CARD_HEIGHT + FLOW_ORIGIN_GAP),
+        FLOW_ORIGIN_WIDTH,
+        FLOW_CARD_HEIGHT,
+      ),
+    });
+  });
+
+  const shieldLeft = FLOW_ORIGIN_LEFT + FLOW_ORIGIN_WIDTH + FLOW_SHIELD_GAP;
+  const chainStart = shieldLeft + FLOW_SHIELD_SIZE + FLOW_SHIELD_GAP;
+  const chainPitch = FLOW_CHAIN_WIDTH + FLOW_CHAIN_GAP;
+  chain.forEach((card, index) => {
+    cards.push({
+      ...card,
+      style: box(chainStart + index * chainPitch, midY - FLOW_CARD_HEIGHT / 2, FLOW_CHAIN_WIDTH, FLOW_CARD_HEIGHT),
+    });
+  });
+
+  const width = Math.max(
+    STAGE_WIDTH,
+    chain.length > 0 ? chainStart + (chain.length - 1) * chainPitch + FLOW_CHAIN_WIDTH + FLOW_PAD : chainStart + FLOW_PAD,
+  );
+
+  const wires: WireSpec[] = [];
+  const dots: string[] = [];
+
+  // 左侧卡片 → 盾牌左缘
+  origin.forEach((_, index) => {
+    const cy = originTop + index * (FLOW_CARD_HEIGHT + FLOW_ORIGIN_GAP) + FLOW_CARD_HEIGHT / 2;
+    const d = curve(FLOW_ORIGIN_LEFT + FLOW_ORIGIN_WIDTH, cy, shieldLeft, midY);
+    wires.push({ d, thin: true });
+    dots.push(d);
+  });
+
+  if (chain.length > 0) {
+    // 盾牌 → 首张流水线卡片
+    const enter = `M${shieldLeft + FLOW_SHIELD_SIZE} ${midY} H${chainStart}`;
+    wires.push({ d: enter, blue: true });
+    dots.push(enter);
+    // 相邻流水线卡片之间：同一水平线、等间距
+    for (let index = 0; index < chain.length - 1; index += 1) {
+      const from = chainStart + index * chainPitch + FLOW_CHAIN_WIDTH;
+      const d = `M${from} ${midY} H${from + FLOW_CHAIN_GAP}`;
+      wires.push({ d, blue: true });
+      dots.push(d);
+    }
+  }
+
+  return {
+    key: input.key,
+    width,
+    height: FLOW_HEIGHT,
+    regions: [],
+    cards,
+    wires,
+    labels: [],
+    dots,
+    shield: {
+      left: shieldLeft,
+      top: midY - FLOW_SHIELD_SIZE / 2,
+      icon: shield.icon,
+      label: shield.label,
+      target: shield.target,
+    },
+  };
+}
+
 export function buildCodeListCanvas(ctx: BuildContext): CanvasModel | null {
   const { task } = ctx;
   if (!task) return null;
-  const regions: RegionSpec[] = [
-    { zone: 'origin', tab: '1', name: '任务与交付', sub: '所属任务 · 执行人 · 最新发布', left: 10, top: 96, width: 300, height: 300 },
-    { zone: 'execute', tab: '2', name: '代码提交', sub: `${task.codeChanges.length} 个提交 · +${task.codeChanges.reduce((s, c) => s + c.insertedLines, 0)} −${task.codeChanges.reduce((s, c) => s + c.deletedLines, 0)} 行`, left: 380, top: 12, width: 545, height: 380 },
-    { zone: 'delivery', tab: '3', name: '代码质量', sub: '合并状态 · 改动规模 · 关联发布', left: 965, top: 30, width: 320, height: 480 },
-    { zone: 'flow', tab: '4', name: '验收与发布', sub: '验收结论 · 交付发布', left: 380, top: 425, width: 545, height: 120 },
-  ];
   const latestRelease = task.releases[0];
   const latestTest = latestTestStage(task);
   const merged = task.codeChanges.filter((c) => c.status === 'MERGED').length;
@@ -470,14 +1000,13 @@ export function buildCodeListCanvas(ctx: BuildContext): CanvasModel | null {
   const releaseDates = task.releases.map((release) => release.releasedAt);
   const testDates = task.stages.filter((stage) => stage.key === 'TEST').map((stage) => stage.occurredAt);
 
-  const cards: CardSpec[] = [
+  const origin: FlowCard[] = [
     {
       id: 'task',
       zone: 'origin',
       title: `任务 · #${task.id}`,
       sub: task.title,
       icon: ic(ApartmentOutlined),
-      style: box(26, 152, 268, 68),
       target: { kind: 'task' },
       tip: task.title,
       dates: taskActivityDates(task),
@@ -488,7 +1017,6 @@ export function buildCodeListCanvas(ctx: BuildContext): CanvasModel | null {
       title: `执行人 · ${task.assignee?.name ?? '待分派'}`,
       sub: task.assignee?.title ?? '等待分派执行人',
       icon: ic(UserOutlined),
-      style: box(26, 232, 268, 68),
       tone: task.assignee ? undefined : 'pending',
       target: { kind: 'person', person: task.assignee, role: '当前执行人' },
     },
@@ -496,54 +1024,64 @@ export function buildCodeListCanvas(ctx: BuildContext): CanvasModel | null {
       id: 'release',
       zone: 'origin',
       title: `最新发布 · ${latestRelease?.releaseTag ?? '未发布'}`,
-      sub: latestRelease ? `${latestRelease.environment} · ${latestRelease.publisherName} · ${day(latestRelease.releasedAt)}` : '暂无发布记录',
+      sub: latestRelease
+        ? `${latestRelease.environment} · ${latestRelease.publisherName} · ${day(latestRelease.releasedAt)}`
+        : '暂无发布记录',
       icon: ic(RocketOutlined),
-      style: box(26, 312, 268, 68),
       tone: latestRelease ? undefined : 'pending',
       target: { kind: 'release', releaseId: latestRelease?.id ?? null },
       dates: releaseDates,
     },
   ];
 
-  const visibleChanges = task.codeChanges.slice(0, 3);
+  const chain: FlowCard[] = [];
+  const visibleChanges = task.codeChanges.slice(0, 4);
   if (visibleChanges.length === 0) {
-    cards.push({
+    chain.push({
       id: 'code-empty',
       zone: 'execute',
       title: '暂无代码提交',
       sub: '执行人登记代码变更后，会在下一级展示「提交 → 改动文件 → 代码差异」拓扑',
       icon: ic(CodeOutlined),
-      style: box(398, 66, 509, 92),
-      className: 'has-drill',
       tone: 'pending',
       target: { kind: 'codeList' },
     });
-  }
-  visibleChanges.forEach((change, index) => {
-    cards.push({
-      id: `change-${change.id}`,
-      zone: 'execute',
-      title: `${sha8(change.commitSha)} · ${change.title}`,
-      sub: `${change.authorName} · ${change.branchName} · ${change.changedFiles} 个文件 +${change.insertedLines} −${change.deletedLines}`,
-      icon: ic(CodeOutlined),
-      style: box(398, 66 + index * 104, 509, 92),
-      className: 'railed has-drill',
-      metric: { value: day(change.occurredAt), unit: CODE_STATE_LABEL(change.status) },
-      drill: { kind: 'commit', changeId: change.id },
-      target: { kind: 'code', changeId: change.id },
-      tip: change.summary ?? change.title,
-      dates: ds(change.occurredAt),
+  } else {
+    visibleChanges.forEach((change) => {
+      chain.push({
+        id: `change-${change.id}`,
+        zone: 'execute',
+        title: `${sha8(change.commitSha)} · ${change.title}`,
+        sub: `${change.authorName} · ${change.branchName} · ${change.changedFiles} 个文件 +${change.insertedLines} −${change.deletedLines}`,
+        icon: ic(CodeOutlined),
+        className: 'railed',
+        metric: { value: day(change.occurredAt), unit: CODE_STATE_LABEL(change.status) },
+        drill: { kind: 'commit', changeId: change.id },
+        target: { kind: 'code', changeId: change.id },
+        tip: change.summary ?? change.title,
+        dates: ds(change.occurredAt),
+      });
     });
-  });
+    if (task.codeChanges.length > visibleChanges.length) {
+      chain.push({
+        id: 'code-more',
+        zone: 'execute',
+        title: `其余 ${task.codeChanges.length - visibleChanges.length} 个提交`,
+        sub: '在代码变更列表中查看全部提交',
+        icon: ic(CodeOutlined),
+        target: { kind: 'codeList' },
+        dates: changeDates,
+      });
+    }
+  }
 
-  cards.push(
+  chain.push(
     {
       id: 'code-status',
       zone: 'delivery',
       title: `提交状态 · ${merged} 个已合并`,
       sub: `开发中 ${inProgress} · 评审中 ${reviewing} · 共 ${task.codeChanges.length} 个提交`,
       icon: ic(BranchesOutlined),
-      style: box(985, 100, 280, 96),
       className: 'railed',
       metric: { value: num(merged), unit: '已合并' },
       target: { kind: 'codeList' },
@@ -555,7 +1093,6 @@ export function buildCodeListCanvas(ctx: BuildContext): CanvasModel | null {
       title: `改动规模 · ${totalFiles} 个文件`,
       sub: `+${totalIns} 新增行 · −${totalDel} 删除行`,
       icon: ic(FileTextOutlined),
-      style: box(985, 214, 280, 88),
       className: 'railed',
       metric: { value: num(totalFiles), unit: '文件' },
       target: { kind: 'codeList' },
@@ -565,9 +1102,10 @@ export function buildCodeListCanvas(ctx: BuildContext): CanvasModel | null {
       id: 'code-release',
       zone: 'delivery',
       title: `关联发布 · ${latestRelease?.releaseTag ?? '未发布'}`,
-      sub: latestRelease ? `${latestRelease.publisherName} · ${latestRelease.environment}` : '验收完成后由项目经理登记发布',
+      sub: latestRelease
+        ? `${latestRelease.publisherName} · ${latestRelease.environment}`
+        : '验收完成后由项目经理登记发布',
       icon: ic(RocketOutlined),
-      style: box(985, 320, 280, 88),
       className: 'railed',
       metric: latestRelease
         ? { value: latestRelease.releaseTag, unit: latestRelease.environment }
@@ -583,8 +1121,6 @@ export function buildCodeListCanvas(ctx: BuildContext): CanvasModel | null {
       title: `验收 · ${latestTest ? (latestTest.state === 'rework' ? '退回返工' : '已通过') : '待验收'}`,
       sub: `${latestTest?.actorName ?? '等待验收'} · ${day(latestTest?.occurredAt)}`,
       icon: ic(SafetyCertificateOutlined),
-      style: box(398, 472, 250, 58),
-      className: 'sm',
       tone: testTone(latestTest),
       drill: { kind: 'test' },
       target: { kind: 'test', recordId: latestTest?.recordId ?? null },
@@ -596,8 +1132,6 @@ export function buildCodeListCanvas(ctx: BuildContext): CanvasModel | null {
       title: `发布 · ${latestRelease?.releaseTag ?? '未发布'}`,
       sub: latestRelease ? `${latestRelease.environment} · ${day(latestRelease.releasedAt)}` : '暂无发布记录',
       icon: ic(RocketOutlined),
-      style: box(664, 472, 248, 58),
-      className: 'sm',
       tone: latestRelease ? 'green' : 'pending',
       drill: latestRelease ? { kind: 'release', releaseId: latestRelease.id } : undefined,
       target: { kind: 'release', releaseId: latestRelease?.id ?? null },
@@ -605,35 +1139,12 @@ export function buildCodeListCanvas(ctx: BuildContext): CanvasModel | null {
     },
   );
 
-  const wires: WireSpec[] = [
-    { d: 'M294 186 C312 186 312 232 324 236' },
-    { d: 'M294 266 C308 266 314 252 324 250' },
-    { d: 'M294 346 C312 346 312 264 324 258' },
-    { d: curve(378, 246, 398, 112), blue: true },
-  ];
-  if (visibleChanges.length > 0) {
-    const lastY = 66 + (visibleChanges.length - 1) * 104 + 46;
-    wires.push(
-      { d: curve(907, 112, 985, 148), blue: true },
-      { d: curve(907, 120, 985, 258), thin: true },
-      { d: `M1125 196 V320`, thin: true },
-      { d: curve(560, lastY + 30, 523, 472), thin: true },
-      { d: curve(720, lastY + 40, 788, 472), thin: true },
-    );
-  }
-  return {
+  return buildFlowCanvas({
     key: `code-list-${task.id}`,
-    regions,
-    cards,
-    wires,
-    labels: [
-      { text: '提交', x: 348, y: 198, blue: true },
-      { text: '合并', x: 932, y: 140, blue: true },
-      { text: '发布', x: 932, y: 236 },
-    ],
-    dots: visibleChanges.length > 0 ? ['M378 246 C390 246 392 160 398 112', 'M907 112 C940 112 950 140 985 148'] : [],
-    shield: { left: 324, top: 219, icon: ic(CodeOutlined), label: '代码变更', target: { kind: 'codeList' } },
-  };
+    origin,
+    chain,
+    shield: { icon: ic(CodeOutlined), label: '代码变更', target: { kind: 'codeList' } },
+  });
 }
 
 /** 下钻二级：某次提交的「提交 → 改动文件 → 代码差异」拓扑。 */
@@ -643,13 +1154,6 @@ export function buildCommitCanvas(ctx: BuildContext): CanvasModel | null {
   const change = task.codeChanges.find((item) => item.id === ctx.changeId) ?? task.codeChanges[0];
   if (!change) return null;
 
-  const regions: RegionSpec[] = [
-    { zone: 'origin', tab: '1', name: '提交主体', sub: '提交 · 作者 · 分支', left: 10, top: 96, width: 300, height: 300 },
-    { zone: 'execute', tab: '2', name: '改动文件', sub: `${change.changedFiles} 个文件 · +${change.insertedLines} −${change.deletedLines} 行`, left: 380, top: 12, width: 545, height: 380 },
-    { zone: 'delivery', tab: '3', name: '验证与发布', sub: '合并状态 · 关联发布 · 所属任务', left: 965, top: 30, width: 320, height: 480 },
-    { zone: 'flow', tab: '4', name: '提交摘要', sub: '变更规模 · 变更说明', left: 380, top: 425, width: 545, height: 120 },
-  ];
-
   const linkedRelease = task.releases.find((release) => release.codeChangeId === change.id) ?? null;
   const latestTest = latestTestStage(task);
   const author = personFromTask(task, change.authorName, '代码作者');
@@ -657,14 +1161,13 @@ export function buildCommitCanvas(ctx: BuildContext): CanvasModel | null {
   const files = change.files ?? [];
   const changeDate = ds(change.occurredAt);
 
-  const cards: CardSpec[] = [
+  const origin: FlowCard[] = [
     {
       id: 'commit-subject',
       zone: 'origin',
       title: `提交 · ${sha8(change.commitSha)}`,
-      sub: `${change.title}`,
+      sub: change.title,
       icon: ic(CodeOutlined),
-      style: box(26, 152, 268, 68),
       target: { kind: 'code', changeId: change.id },
       tip: change.title,
       dates: changeDate,
@@ -675,7 +1178,6 @@ export function buildCommitCanvas(ctx: BuildContext): CanvasModel | null {
       title: `作者 · ${change.authorName}`,
       sub: authorPerson?.title ?? '代码作者',
       icon: ic(UserOutlined),
-      style: box(26, 232, 268, 68),
       target: { kind: 'person', person: authorPerson, role: '代码作者' },
       dates: changeDate,
     },
@@ -685,27 +1187,23 @@ export function buildCommitCanvas(ctx: BuildContext): CanvasModel | null {
       title: `分支 · ${change.branchName}`,
       sub: `${full(change.occurredAt)} 提交`,
       icon: ic(BranchesOutlined),
-      style: box(26, 312, 268, 68),
       target: { kind: 'code', changeId: change.id },
       tip: change.branchName,
       dates: changeDate,
     },
   ];
 
+  const chain: FlowCard[] = [];
   const visibleFiles = files.slice(0, 4);
-  visibleFiles.forEach((file, index) => {
-    const left = index % 2 === 0 ? 398 : 664;
-    const top = 64 + Math.floor(index / 2) * 84;
+  visibleFiles.forEach((file) => {
     const base = file.path.split('/').pop() ?? file.path;
     const dir = file.path.includes('/') ? file.path.slice(0, file.path.lastIndexOf('/')) : '根目录';
-    cards.push({
+    chain.push({
       id: `file-${file.path}`,
       zone: 'execute',
       title: base,
       sub: `${dir} · +${file.insertedLines} −${file.deletedLines}`,
       icon: ic(FileTextOutlined),
-      style: box(left, top, 250, 74),
-      className: 'sm',
       target: { kind: 'file', changeId: change.id, path: file.path },
       tip: file.path,
       dates: changeDate,
@@ -713,26 +1211,22 @@ export function buildCommitCanvas(ctx: BuildContext): CanvasModel | null {
   });
 
   if (files.length > 4) {
-    cards.push({
+    chain.push({
       id: 'files-more',
       zone: 'execute',
       title: `其余 ${files.length - 4} 个改动文件`,
       sub: '在提交详情中查看完整文件列表与增删行统计',
       icon: ic(FileTextOutlined),
-      style: box(398, 236, 509, 66),
-      className: 'has-drill',
       target: { kind: 'code', changeId: change.id },
       dates: changeDate,
     });
   } else {
-    cards.push({
+    chain.push({
       id: 'commit-patch',
       zone: 'execute',
       title: `代码差异 · ${change.hasPatch ? '已附带统一 diff' : '未附代码差异'}`,
       sub: change.hasPatch ? '点击查看这次提交的真实代码改动（+ 新增 / − 删除）' : '登记代码变更时粘贴 git diff 后，可在这里查看差异',
       icon: ic(CodeOutlined),
-      style: box(398, 236, 509, 72),
-      className: 'has-drill',
       tone: change.hasPatch ? undefined : 'pending',
       target: change.hasPatch
         ? { kind: 'patch', changeId: change.id }
@@ -741,14 +1235,13 @@ export function buildCommitCanvas(ctx: BuildContext): CanvasModel | null {
     });
   }
 
-  cards.push(
+  chain.push(
     {
       id: 'commit-status',
       zone: 'delivery',
       title: `提交状态 · ${CODE_STATE_LABEL(change.status)}`,
       sub: `${full(change.occurredAt)} · ${change.changedFiles} 个文件 +${change.insertedLines} −${change.deletedLines}`,
       icon: ic(SyncOutlined),
-      style: box(985, 100, 280, 96),
       className: 'railed',
       metric: { value: day(change.occurredAt), unit: '提交时间' },
       target: { kind: 'code', changeId: change.id },
@@ -764,7 +1257,6 @@ export function buildCommitCanvas(ctx: BuildContext): CanvasModel | null {
           ? '该任务已有发布记录，但未关联这次提交'
           : '该任务暂无发布记录',
       icon: ic(RocketOutlined),
-      style: box(985, 214, 280, 88),
       className: 'railed',
       metric: linkedRelease
         ? { value: linkedRelease.releaseTag, unit: linkedRelease.environment }
@@ -780,7 +1272,6 @@ export function buildCommitCanvas(ctx: BuildContext): CanvasModel | null {
       title: `所属任务 · #${task.id}`,
       sub: `${task.title} · 验收 ${latestTest?.label ?? '暂无'}`,
       icon: ic(ApartmentOutlined),
-      style: box(985, 320, 280, 88),
       className: 'railed',
       metric: { value: `#${task.id}`, unit: '任务' },
       target: { kind: 'task' },
@@ -793,8 +1284,6 @@ export function buildCommitCanvas(ctx: BuildContext): CanvasModel | null {
       title: `变更规模 · ${change.changedFiles} 个文件`,
       sub: `+${change.insertedLines} 新增 · −${change.deletedLines} 删除`,
       icon: ic(BarChartOutlined),
-      style: box(398, 472, 250, 58),
-      className: 'sm',
       target: { kind: 'code', changeId: change.id },
       dates: changeDate,
     },
@@ -804,56 +1293,28 @@ export function buildCommitCanvas(ctx: BuildContext): CanvasModel | null {
       title: '变更说明',
       sub: change.summary ?? change.title,
       icon: ic(FileTextOutlined),
-      style: box(664, 472, 248, 58),
-      className: 'sm',
       target: { kind: 'code', changeId: change.id },
       tip: change.summary ?? change.title,
       dates: changeDate,
     },
   );
 
-  const wires: WireSpec[] = [
-    { d: 'M294 186 C312 186 312 232 324 236' },
-    { d: 'M294 266 C308 266 314 252 324 250' },
-    { d: 'M294 346 C312 346 312 264 324 258' },
-    ...(visibleFiles.length > 0
-      ? [
-          { d: curve(378, 240, 398, 101), blue: true } as WireSpec,
-          { d: curve(378, 250, 398, 101), thin: true } as WireSpec,
-          { d: curve(914, 101, 985, 148), blue: true } as WireSpec,
-          { d: curve(914, 150, 985, 258), thin: true } as WireSpec,
-          { d: 'M1125 196 V320', thin: true } as WireSpec,
-          { d: curve(560, 308, 523, 472), thin: true } as WireSpec,
-          { d: curve(700, 308, 788, 472), thin: true } as WireSpec,
-        ]
-      : []),
-  ];
-
-  return {
+  return buildFlowCanvas({
     key: `commit-${change.id}`,
-    regions,
-    cards,
-    wires,
-    labels: [
-      { text: '文件', x: 348, y: 198, blue: true },
-      { text: '合并', x: 932, y: 140, blue: true },
-      { text: '发布', x: 932, y: 242 },
-    ],
-    dots: visibleFiles.length > 0 ? ['M378 240 C386 240 390 140 398 101'] : [],
-    shield: { left: 324, top: 219, icon: ic(BranchesOutlined), label: `提交 ${sha8(change.commitSha)}`, target: { kind: 'code', changeId: change.id } },
-  };
+    origin,
+    chain,
+    shield: {
+      icon: ic(BranchesOutlined),
+      label: `提交 ${sha8(change.commitSha)}`,
+      target: { kind: 'code', changeId: change.id },
+    },
+  });
 }
 
 /** 下钻一级：测试验收拓扑（验收轮次、验收清单、结论与反馈）。 */
 export function buildTestCanvas(ctx: BuildContext): CanvasModel | null {
   const { task, bundle } = ctx;
   if (!task) return null;
-  const regions: RegionSpec[] = [
-    { zone: 'origin', tab: '1', name: '验收轮次', sub: '评审人 · 结论 · 评分', left: 10, top: 96, width: 300, height: 300 },
-    { zone: 'execute', tab: '2', name: '验收清单', sub: `${bundle?.completionPercent ?? 0}% 完成 · ${bundle?.doneWeight ?? 0}/${bundle?.totalWeight ?? 0} 权重`, left: 380, top: 12, width: 545, height: 380 },
-    { zone: 'delivery', tab: '3', name: '结论与反馈', sub: '验收评分 · 提出人反馈 · 实施前评估', left: 965, top: 30, width: 320, height: 480 },
-    { zone: 'flow', tab: '4', name: '关联交付', sub: '代码变更 · 最终发布', left: 380, top: 425, width: 545, height: 120 },
-  ];
 
   const records = [...(bundle?.acceptanceRecords ?? [])].sort((a, b) => a.reviewRound - b.reviewRound);
   const latestRecord = records[records.length - 1];
@@ -879,108 +1340,91 @@ export function buildTestCanvas(ctx: BuildContext): CanvasModel | null {
   const changeDates = task.codeChanges.map((change) => change.occurredAt);
   const releaseDates = task.releases.map((release) => release.releasedAt);
 
-  const cards: CardSpec[] = [];
-  if (records.length > 0) {
-    records.slice(-3).forEach((record, index) => {
-      const pass = record.conclusion === 'PASS';
-      cards.push({
-        id: `review-${record.id}`,
-        zone: 'origin',
-        title: `第 ${record.reviewRound} 轮 · ${pass ? '验收通过' : '退回返工'}`,
-        sub: `${record.reviewerName} · 质量 ${record.qualityScore}/5 · 完成度 ${record.completionPercent}%`,
-        icon: ic(SafetyCertificateOutlined),
-        style: box(26, 152 + index * 80, 268, 68),
-        tone: pass ? 'green' : 'warn',
-        target: { kind: 'test', recordId: record.id },
-        tip: record.commentText ?? undefined,
-        dates: ds(record.createdAt),
-      });
+  const origin: FlowCard[] = [];
+  if (latestRecord) {
+    const pass = latestRecord.conclusion === 'PASS';
+    origin.push({
+      id: `review-${latestRecord.id}`,
+      zone: 'origin',
+      title: `第 ${latestRecord.reviewRound} 轮 · ${pass ? '验收通过' : '退回返工'}`,
+      sub: `${latestRecord.reviewerName} · 质量 ${latestRecord.qualityScore}/5 · 完成度 ${latestRecord.completionPercent}%`,
+      icon: ic(SafetyCertificateOutlined),
+      tone: pass ? 'green' : 'warn',
+      target: { kind: 'test', recordId: latestRecord.id },
+      tip: latestRecord.commentText ?? undefined,
+      dates: ds(latestRecord.createdAt),
     });
   } else {
-    cards.push({
+    origin.push({
       id: 'review-empty',
       zone: 'origin',
       title: '暂无验收记录',
       sub: '执行人提交验收后，会生成验收轮次、评分和结论',
       icon: ic(SafetyCertificateOutlined),
-      style: box(26, 152, 268, 68),
       tone: 'pending',
       target: { kind: 'test' },
     });
   }
-  const usedSlots = Math.max(records.length, 1);
-  if (usedSlots < 3) {
-    cards.push({
+  origin.push(
+    {
       id: 'review-status',
       zone: 'origin',
       title: `当前状态 · ${sLabel}`,
       sub: task.status === 'REWORK' ? '等待执行人返工后重新提交验收' : '任务流转的最新状态',
       icon: ic(HistoryOutlined),
-      style: box(26, 152 + usedSlots * 80, 268, 68),
       target: { kind: 'task' },
-    });
-  }
-  if (usedSlots < 2) {
-    cards.push({
+    },
+    {
       id: 'review-tester',
       zone: 'origin',
       title: `测试 / 验收人 · ${task.tester?.name ?? latestTest?.actorName ?? '待指定'}`,
       sub: task.tester?.title ?? '由项目验收人负责本轮验收',
       icon: ic(UserOutlined),
-      style: box(26, 152 + (usedSlots + (usedSlots < 3 ? 1 : 0)) * 80, 268, 68),
       tone: task.tester ? undefined : 'pending',
       target: { kind: 'person', person: task.tester, role: '测试 / 验收' },
-    });
-  }
+    },
+  );
 
+  const chain: FlowCard[] = [];
   const checklist = [...(bundle?.checklist ?? [])].sort((a, b) => a.sortOrder - b.sortOrder || a.id - b.id);
   if (checklist.length === 0) {
-    cards.push({
+    chain.push({
       id: 'checklist-empty',
       zone: 'execute',
       title: '暂未配置验收清单',
       sub: '验收人可在需求详情中维护验收项、权重与完成状态',
       icon: ic(CheckCircleOutlined),
-      style: box(398, 64, 509, 74),
       tone: 'pending',
       target: { kind: 'test' },
     });
-  }
-  checklist.slice(0, 6).forEach((item, index) => {
-    const left = index % 2 === 0 ? 398 : 664;
-    const top = 64 + Math.floor(index / 2) * 84;
-    cards.push({
-      id: `checklist-${item.id}`,
-      zone: 'execute',
-      title: item.title,
-      sub: `权重 ${item.weight} · ${item.done ? '已完成' : '未完成'}`,
-      icon: ic(item.done ? CheckCircleOutlined : ClockCircleOutlined),
-      style: box(left, top, 250, 72),
-      className: 'sm',
-      tone: item.done ? 'green' : 'pending',
-      target: { kind: 'checklist', itemId: item.id },
-      tip: item.title,
-      dates: checklistDates,
+  } else {
+    checklist.slice(0, 4).forEach((item) => {
+      chain.push({
+        id: `checklist-${item.id}`,
+        zone: 'execute',
+        title: item.title,
+        sub: `权重 ${item.weight} · ${item.done ? '已完成' : '未完成'}`,
+        icon: ic(item.done ? CheckCircleOutlined : ClockCircleOutlined),
+        tone: item.done ? 'green' : 'pending',
+        target: { kind: 'checklist', itemId: item.id },
+        tip: item.title,
+        dates: checklistDates,
+      });
     });
-  });
-  if (checklist.length > 6) {
-    cards.push({
-      id: 'checklist-more',
-      zone: 'execute',
-      title: `另有 ${checklist.length - 6} 项验收清单`,
-      sub: '在验收详情抽屉中查看完整清单',
-      icon: ic(CheckCircleOutlined),
-      style: box(398, 316, 509, 58),
-      className: 'has-drill',
-      target: { kind: 'test' },
-      dates: checklistDates,
-    });
-    if (checklist.length === 6) {
-      // 保持布局稳定，不会到这里
+    if (checklist.length > 4) {
+      chain.push({
+        id: 'checklist-more',
+        zone: 'execute',
+        title: `另有 ${checklist.length - 4} 项验收清单`,
+        sub: '在验收详情抽屉中查看完整清单',
+        icon: ic(CheckCircleOutlined),
+        target: { kind: 'test' },
+        dates: checklistDates,
+      });
     }
   }
 
-  cards.push(
+  chain.push(
     {
       id: 'test-conclusion',
       zone: 'delivery',
@@ -989,7 +1433,6 @@ export function buildTestCanvas(ctx: BuildContext): CanvasModel | null {
         ? `${latestRecord.reviewerName} · 质量 ${latestRecord.qualityScore}/5 · 完成度 ${latestRecord.completionPercent}%`
         : '暂无验收记录',
       icon: ic(SafetyCertificateOutlined),
-      style: box(985, 100, 280, 96),
       className: 'railed',
       metric: latestRecord
         ? { value: `${latestRecord.qualityScore}/5`, unit: '质量评分' }
@@ -1006,7 +1449,6 @@ export function buildTestCanvas(ctx: BuildContext): CanvasModel | null {
         : '提出人反馈 · 暂无',
       sub: feedback ? (feedback.commentText ?? `${feedback.requesterName} 已评价`) : '验收完成后由发起人反馈',
       icon: ic(MessageOutlined),
-      style: box(985, 214, 280, 88),
       className: 'railed',
       metric: feedback ? { value: `${feedback.satisfactionScore}★`, unit: '满意度' } : { value: '—', unit: '待反馈' },
       tone: feedback ? undefined : 'pending',
@@ -1022,7 +1464,6 @@ export function buildTestCanvas(ctx: BuildContext): CanvasModel | null {
         : '实施前评估 · 未评估',
       sub: evaluation ? `${evaluation.effortDays} 人天 · ${evaluation.createdByName ?? '评估人'}` : '暂无实施前评估记录',
       icon: ic(SolutionOutlined),
-      style: box(985, 320, 280, 88),
       className: 'railed',
       metric: evaluation ? { value: `${evaluation.effortDays}`, unit: '人天' } : { value: '—', unit: '未评估' },
       tone: evaluation ? undefined : 'pending',
@@ -1035,8 +1476,6 @@ export function buildTestCanvas(ctx: BuildContext): CanvasModel | null {
       title: `代码变更 · ${task.codeChanges.length}`,
       sub: latestChange ? `${sha8(latestChange.commitSha)} · ${latestChange.changedFiles} 个文件` : '暂无代码提交',
       icon: ic(CodeOutlined),
-      style: box(398, 472, 250, 58),
-      className: 'sm',
       tone: latestChange ? undefined : 'pending',
       drill: { kind: 'code-list' },
       target: { kind: 'codeList' },
@@ -1048,8 +1487,6 @@ export function buildTestCanvas(ctx: BuildContext): CanvasModel | null {
       title: `发布 · ${latestRelease?.releaseTag ?? '未发布'}`,
       sub: latestRelease ? `${latestRelease.environment} · ${latestRelease.publisherName}` : '暂无发布记录',
       icon: ic(RocketOutlined),
-      style: box(664, 472, 248, 58),
-      className: 'sm',
       tone: latestRelease ? 'green' : 'pending',
       drill: latestRelease ? { kind: 'release', releaseId: latestRelease.id } : undefined,
       target: { kind: 'release', releaseId: latestRelease?.id ?? null },
@@ -1057,30 +1494,16 @@ export function buildTestCanvas(ctx: BuildContext): CanvasModel | null {
     },
   );
 
-  return {
+  return buildFlowCanvas({
     key: `test-${task.id}`,
-    regions,
-    cards,
-    wires: [
-      { d: 'M294 186 C312 186 312 232 324 236' },
-      { d: 'M294 266 C308 266 314 252 324 250' },
-      { d: 'M378 246 C414 246 446 186 487 168', blue: true },
-      { d: 'M817 150 C860 150 916 132 985 148', blue: true },
-      { d: 'M817 186 C870 206 930 242 985 256' },
-      { d: 'M817 205 C872 240 930 322 985 362', thin: true },
-      { d: 'M600 228 C588 320 523 380 523 472' },
-      { d: 'M690 228 C740 330 788 392 788 472', thin: true },
-      { d: 'M1125 196 V320', thin: true },
-    ].slice(0, records.length > 0 ? 9 : 4),
-    labels: [
-      { text: '评分', x: 348, y: 198, blue: true },
-      { text: '清单', x: 932, y: 140, blue: true },
-      { text: '反馈', x: 932, y: 236 },
-      { text: '评估', x: 932, y: 326, blue: true },
-    ],
-    dots: ['M378 246 C414 246 446 186 487 168'],
-    shield: { left: 324, top: 219, icon: ic(SafetyCertificateOutlined), label: '测试 / 验收', target: { kind: 'test' } },
-  };
+    origin,
+    chain,
+    shield: {
+      icon: ic(SafetyCertificateOutlined),
+      label: '测试 / 验收',
+      target: { kind: 'test' },
+    },
+  });
 }
 
 /** 下钻一级：发布拓扑（发布主体、发布说明、关联提交与发布记录）。 */
@@ -1089,13 +1512,6 @@ export function buildReleaseCanvas(ctx: BuildContext): CanvasModel | null {
   if (!task) return null;
   const release = task.releases.find((item) => item.id === ctx.releaseId) ?? task.releases[0];
   if (!release) return null;
-
-  const regions: RegionSpec[] = [
-    { zone: 'origin', tab: '1', name: '发布主体', sub: '版本 · 发布人 · 环境', left: 10, top: 96, width: 300, height: 300 },
-    { zone: 'execute', tab: '2', name: '发布内容', sub: '发布说明 · 关联提交 · 所属任务', left: 380, top: 12, width: 545, height: 380 },
-    { zone: 'delivery', tab: '3', name: '验证与反馈', sub: '验收结论 · 交付反馈 · 发布人', left: 965, top: 30, width: 320, height: 480 },
-    { zone: 'flow', tab: '4', name: '发布记录', sub: `该任务共 ${task.releases.length} 次发布`, left: 380, top: 425, width: 545, height: 120 },
-  ];
 
   const linkedChange: CodeChangeNode | null =
     task.codeChanges.find((change) => change.id === release.codeChangeId) ?? null;
@@ -1114,14 +1530,13 @@ export function buildReleaseCanvas(ctx: BuildContext): CanvasModel | null {
   );
   const linkedChangeDate = ds(linkedChange?.occurredAt);
 
-  const cards: CardSpec[] = [
+  const origin: FlowCard[] = [
     {
       id: 'rel-version',
       zone: 'origin',
       title: `版本 · ${release.releaseTag}`,
       sub: `${release.environment} · ${full(release.releasedAt)}`,
       icon: ic(RocketOutlined),
-      style: box(26, 152, 268, 68),
       target: { kind: 'release', releaseId: release.id },
       tip: release.releaseTag,
       dates: releaseDate,
@@ -1132,7 +1547,6 @@ export function buildReleaseCanvas(ctx: BuildContext): CanvasModel | null {
       title: `发布人 · ${release.publisherName}`,
       sub: publisherPerson?.title ?? '登记发布 · 项目经理',
       icon: ic(UserOutlined),
-      style: box(26, 232, 268, 68),
       target: { kind: 'person', person: publisherPerson, role: '发布人' },
       dates: releaseDate,
     },
@@ -1142,20 +1556,19 @@ export function buildReleaseCanvas(ctx: BuildContext): CanvasModel | null {
       title: `环境 · ${release.environment}`,
       sub: `发布指向 · ${linkedChange ? sha8(linkedChange.commitSha) : '未关联提交'}`,
       icon: ic(DeploymentUnitOutlined),
-      style: box(26, 312, 268, 68),
       target: { kind: 'release', releaseId: release.id },
       dates: releaseDate,
     },
+  ];
+
+  const chain: FlowCard[] = [
     {
       id: 'rel-notes',
       zone: 'execute',
       title: '发布说明',
       sub: release.notes?.trim() || '登记发布时未填写说明',
       icon: ic(FileTextOutlined),
-      style: box(487, 78, 330, 150),
-      className: 'big',
       metric: { value: day(release.releasedAt), unit: '发布时间' },
-      tags: [release.environment, release.releaseTag, linkedChange ? sha8(linkedChange.commitSha) : '未关联提交'],
       target: { kind: 'release', releaseId: release.id },
       tip: release.notes ?? release.releaseTag,
       dates: releaseDate,
@@ -1168,8 +1581,6 @@ export function buildReleaseCanvas(ctx: BuildContext): CanvasModel | null {
         ? `${linkedChange.changedFiles} 文件 +${linkedChange.insertedLines} −${linkedChange.deletedLines}`
         : '该发布未关联代码提交',
       icon: ic(CodeOutlined),
-      style: box(394, 258, 160, 86),
-      className: 'sm',
       tone: linkedChange ? undefined : 'pending',
       drill: linkedChange ? { kind: 'commit', changeId: linkedChange.id } : undefined,
       target: linkedChange ? { kind: 'code', changeId: linkedChange.id } : { kind: 'release', releaseId: release.id },
@@ -1181,8 +1592,6 @@ export function buildReleaseCanvas(ctx: BuildContext): CanvasModel | null {
       title: `所属任务 · #${task.id}`,
       sub: task.title,
       icon: ic(ApartmentOutlined),
-      style: box(566, 258, 160, 86),
-      className: 'sm',
       target: { kind: 'task' },
       tip: task.title,
       dates: taskActivityDates(task),
@@ -1193,8 +1602,6 @@ export function buildReleaseCanvas(ctx: BuildContext): CanvasModel | null {
       title: `提交作者 · ${linkedChange?.authorName ?? '—'}`,
       sub: linkedChange?.branchName ?? '无关联分支',
       icon: ic(BranchesOutlined),
-      style: box(738, 258, 160, 86),
-      className: 'sm',
       tone: linkedChange ? undefined : 'pending',
       target: authorTarget ?? { kind: 'task' },
       tip: linkedChange?.branchName ?? undefined,
@@ -1206,7 +1613,6 @@ export function buildReleaseCanvas(ctx: BuildContext): CanvasModel | null {
       title: `验收结论 · ${latestTest ? (latestTest.state === 'rework' ? '退回返工' : '已通过') : '待验收'}`,
       sub: latestTest ? `${latestTest.actorName ?? '验收人'} · ${latestTest.detail ?? latestTest.label}` : '暂无验收记录',
       icon: ic(SafetyCertificateOutlined),
-      style: box(985, 100, 280, 96),
       className: 'railed',
       metric: { value: num(testRounds), unit: '轮验收' },
       tone: testTone(latestTest),
@@ -1222,7 +1628,6 @@ export function buildReleaseCanvas(ctx: BuildContext): CanvasModel | null {
         : '交付反馈 · 暂无',
       sub: feedback ? (feedback.commentText ?? `${feedback.requesterName} 已评价`) : '等待提出人反馈',
       icon: ic(MessageOutlined),
-      style: box(985, 214, 280, 88),
       className: 'railed',
       metric: feedback ? { value: `${feedback.satisfactionScore}★`, unit: '满意度' } : { value: '—', unit: '待反馈' },
       tone: feedback ? undefined : 'pending',
@@ -1231,25 +1636,11 @@ export function buildReleaseCanvas(ctx: BuildContext): CanvasModel | null {
       dates: feedbackDates,
     },
     {
-      id: 'rel-publisher-card',
-      zone: 'delivery',
-      title: `发布人 · ${release.publisherName}`,
-      sub: `登记发布 · ${full(release.releasedAt)}`,
-      icon: ic(UserOutlined),
-      style: box(985, 320, 280, 88),
-      className: 'railed',
-      metric: { value: release.publisherName, unit: '发布人' },
-      target: { kind: 'person', person: publisherPerson, role: '发布人' },
-      dates: releaseDate,
-    },
-    {
       id: 'rel-history',
       zone: 'flow',
       title: `发布记录 · ${task.releases.length} 次`,
       sub: task.releases.map((item) => `${item.releaseTag}（${item.environment}）`).join(' · '),
       icon: ic(RocketOutlined),
-      style: box(398, 472, 250, 58),
-      className: 'sm',
       target: { kind: 'release', releaseId: release.id },
       dates: releaseDates,
     },
@@ -1259,67 +1650,40 @@ export function buildReleaseCanvas(ctx: BuildContext): CanvasModel | null {
       title: `验收轮次 · ${testRounds} 轮`,
       sub: latestTest ? `${latestTest.label} · ${day(latestTest.occurredAt)}` : '暂无验收记录',
       icon: ic(SafetyCertificateOutlined),
-      style: box(664, 472, 248, 58),
-      className: 'sm',
       tone: testTone(latestTest),
       target: { kind: 'test', recordId: latestTest?.recordId ?? null },
       dates: testDates,
     },
   ];
 
-  const dots = linkedChange ? ['M378 246 C414 246 446 186 487 168', 'M750 308 C760 380 760 420 760 472'] : [];
-  return {
+  return buildFlowCanvas({
     key: `release-${release.id}`,
-    regions,
-    cards,
-    wires: [
-      { d: 'M294 186 C312 186 312 232 324 236' },
-      { d: 'M294 266 C308 266 314 252 324 250' },
-      { d: 'M294 346 C312 346 312 264 324 258' },
-      { d: 'M378 246 C414 246 446 186 487 168', blue: true },
-      { d: 'M817 150 C860 150 916 132 985 148', blue: true },
-      { d: 'M817 186 C870 206 930 242 985 256' },
-      { d: 'M817 205 C872 240 930 322 985 362', thin: true },
-      { d: 'M600 228 C588 320 523 380 523 472' },
-      { d: 'M690 228 C740 330 788 392 788 472', thin: true },
-      { d: 'M1125 196 V320', thin: true },
-    ],
-    labels: [
-      { text: '关联', x: 420, y: 200, blue: true },
-      { text: '验收', x: 932, y: 140, blue: true },
-      { text: '反馈', x: 932, y: 236 },
-      { text: '记录', x: 750, y: 372, blue: true },
-    ],
-    dots,
-    shield: { left: 324, top: 219, icon: ic(RocketOutlined), label: `发布 ${release.releaseTag}`, target: { kind: 'release', releaseId: release.id } },
-  };
+    origin,
+    chain,
+    shield: {
+      icon: ic(RocketOutlined),
+      label: `发布 ${release.releaseTag}`,
+      target: { kind: 'release', releaseId: release.id },
+    },
+  });
 }
 
-/** 下钻一级：员工 HR 流程拓扑（员工档案、HR 流程事件、员工目录同步）。 */
 export function buildHrCanvas(ctx: BuildContext): CanvasModel {
   const { employee, hrEvents } = ctx;
-  const regions: RegionSpec[] = [
-    { zone: 'origin', tab: '1', name: '员工档案', sub: '姓名 · 岗位 · 部门', left: 10, top: 96, width: 300, height: 300 },
-    { zone: 'execute', tab: '2', name: 'HR 流程', sub: `${hrEvents.filter((e) => e.source === 'HR').length} 条人事流程 · 入转调离 / 权限`, left: 380, top: 12, width: 545, height: 380 },
-    { zone: 'delivery', tab: '3', name: '员工目录同步', sub: `${hrEvents.filter((e) => e.source === 'DIRECTORY').length} 条目录与账号事件`, left: 965, top: 30, width: 320, height: 480 },
-    { zone: 'flow', tab: '4', name: '流程状态', sub: '已完成 · 待处理', left: 380, top: 425, width: 545, height: 120 },
-  ];
-
   const hrList = hrEvents.filter((event) => event.source === 'HR');
   const dirList = hrEvents.filter((event) => event.source === 'DIRECTORY');
   const completed = hrEvents.filter((event) => event.status === 'COMPLETED').length;
   const pending = hrEvents.filter((event) => event.status === 'PENDING' || event.status === 'IN_PROGRESS').length;
   const pendingEvent = [...hrList, ...dirList].find((event) => event.status === 'PENDING' || event.status === 'IN_PROGRESS');
-
   const stateLabel = employee.status === 'ACTIVE' ? '在职' : employee.status;
-  const cards: CardSpec[] = [
+
+  const origin: FlowCard[] = [
     {
       id: 'hr-employee',
       zone: 'origin',
       title: `员工 · ${employee.name}`,
       sub: `${employee.employeeNo} · ${stateLabel}`,
       icon: ic(IdcardOutlined),
-      style: box(26, 152, 268, 68),
       target: { kind: 'hrSummary' },
     },
     {
@@ -1328,7 +1692,6 @@ export function buildHrCanvas(ctx: BuildContext): CanvasModel {
       title: `岗位 · ${employee.title ?? '未分配'}`,
       sub: employee.department ?? '未分配部门',
       icon: ic(SolutionOutlined),
-      style: box(26, 232, 268, 68),
       target: { kind: 'hrSummary' },
     },
     {
@@ -1337,28 +1700,19 @@ export function buildHrCanvas(ctx: BuildContext): CanvasModel {
       title: `部门 · ${employee.department ?? '未分配'}`,
       sub: `${stateLabel} · 员工目录 ${dirList.length} 条记录`,
       icon: ic(TeamOutlined),
-      style: box(26, 312, 268, 68),
       target: { kind: 'hrSummary' },
     },
   ];
 
-  const eventCard = (
-    event: HrWorkflowEventNode,
-    key: string,
-    zone: string,
-    style: CSSProperties,
-    className?: string,
-    withMetric = false,
-  ): CardSpec => {
+  const eventCard = (event: HrWorkflowEventNode, key: string, withMetric = false): FlowCard => {
     const done = event.status === 'COMPLETED';
     return {
       id: key,
-      zone,
+      zone: event.source === 'HR' ? 'execute' : 'delivery',
       title: event.title,
       sub: `${hrStatusLabel(event.status)} · ${event.actorName ?? 'HR 系统'} · ${day(event.occurredAt)}`,
       icon: ic(done ? CheckCircleOutlined : ClockCircleOutlined),
-      style,
-      className,
+      className: withMetric ? 'railed' : undefined,
       tone: done ? 'green' : 'pending',
       metric: withMetric ? { value: day(event.occurredAt), unit: hrStatusLabel(event.status) } : undefined,
       target: { kind: 'hrEvent', eventKey: `${event.source}-${event.id}` },
@@ -1367,126 +1721,62 @@ export function buildHrCanvas(ctx: BuildContext): CanvasModel {
     };
   };
 
-  if (hrList.length === 0) {
-    cards.push({
+  const chain: FlowCard[] = [];
+  if (hrEvents.length === 0) {
+    chain.push({
       id: 'hr-empty',
       zone: 'execute',
       title: '暂无 HR 流程事件',
       sub: '人事流程会随入职、调动、权限申请等事项同步到这里',
       icon: ic(TeamOutlined),
-      style: box(398, 64, 509, 74),
       tone: 'pending',
       target: { kind: 'hrSummary' },
     });
   } else {
-    hrList.slice(0, 6).forEach((event, index) => {
-      const left = index % 2 === 0 ? 398 : 664;
-      const top = 64 + Math.floor(index / 2) * 84;
-      cards.push(eventCard(event, `hr-event-${event.id}`, 'execute', box(left, top, 250, 74), 'sm'));
-    });
-    if (hrList.length > 6) {
-      cards.push({
-        id: 'hr-more',
-        zone: 'execute',
-        title: `其余 ${hrList.length - 6} 条 HR 流程`,
-        sub: '在抽屉中查看完整 HR 流程记录',
-        icon: ic(TeamOutlined),
-        style: box(398, 316, 509, 58),
-        className: 'has-drill',
-        target: { kind: 'hrSummary' },
-        dates: hrList.slice(6).map((event) => event.occurredAt),
-      });
-    }
-  }
-
-  if (dirList.length === 0) {
-    cards.push({
-      id: 'dir-empty',
-      zone: 'delivery',
-      title: '暂无目录同步记录',
-      sub: '员工建档、角色同步、外部账号绑定会记录在这里',
-      icon: ic(SyncOutlined),
-      style: box(985, 100, 280, 96),
-      tone: 'pending',
-      target: { kind: 'hrSummary' },
-    });
-  } else {
-    dirList.slice(0, 3).forEach((event, index) => {
-      cards.push(eventCard(event, `dir-event-${event.id}`, 'delivery', box(985, 100 + index * 108, 280, 88), 'railed', true));
-    });
-    if (dirList.length > 3) {
-      cards.push({
-        id: 'dir-more',
-        zone: 'delivery',
-        title: `其余 ${dirList.length - 3} 条目录事件`,
-        sub: '员工目录同步历史',
-        icon: ic(SyncOutlined),
-        style: box(985, 100 + 3 * 108, 280, 68),
-        className: 'has-drill',
-        target: { kind: 'hrSummary' },
-        dates: dirList.slice(3).map((event) => event.occurredAt),
-      });
-    }
-  }
-
-  cards.push(
-    {
+    chain.push({
       id: 'hr-done',
-      zone: 'flow',
+      zone: 'execute',
       title: `已完成 · ${completed} 条`,
       sub: `共 ${hrEvents.length} 条人事与目录事件`,
       icon: ic(CheckCircleOutlined),
-      style: box(398, 472, 250, 58),
-      className: 'sm',
       tone: completed > 0 ? 'green' : 'pending',
       target: { kind: 'hrSummary' },
       dates: hrEvents.filter((event) => event.status === 'COMPLETED').map((event) => event.occurredAt),
-    },
-    {
-      id: 'hr-pending',
-      zone: 'flow',
-      title: `待处理 · ${pending} 条`,
-      sub: pending > 0 ? `${pendingEvent?.title ?? '待办流程'} · 等待经办` : '暂无待办流程',
-      icon: ic(ClockCircleOutlined),
-      style: box(664, 472, 248, 58),
-      className: 'sm',
-      tone: pending > 0 ? 'warn' : 'pending',
-      target: pendingEvent ? { kind: 'hrEvent', eventKey: `${pendingEvent.source}-${pendingEvent.id}` } : { kind: 'hrSummary' },
-      dates: hrEvents
-        .filter((event) => event.status === 'PENDING' || event.status === 'IN_PROGRESS')
-        .map((event) => event.occurredAt),
-    },
-  );
-
-  const wires: WireSpec[] = [
-    { d: 'M294 186 C312 186 312 232 324 236' },
-    { d: 'M294 266 C308 266 314 252 324 250' },
-    { d: 'M294 346 C312 346 312 264 324 258' },
-  ];
-  if (hrList.length > 0) {
-    wires.push(
-      { d: curve(378, 246, 398, 101), blue: true },
-      { d: curve(650, 101, 985, 148), blue: true },
-      { d: curve(700, 180, 985, 258), thin: true },
-      { d: 'M1125 196 V320', thin: true },
-      { d: curve(560, 260, 523, 472), thin: true },
-      { d: curve(720, 260, 788, 472), thin: true },
-    );
+    });
+    if (pending > 0) {
+      chain.push({
+        id: 'hr-pending',
+        zone: 'execute',
+        title: `待处理 · ${pending} 条`,
+        sub: pendingEvent ? `${pendingEvent.title} · 等待经办` : '暂无待办流程',
+        icon: ic(ClockCircleOutlined),
+        tone: 'warn',
+        target: pendingEvent
+          ? { kind: 'hrEvent', eventKey: `${pendingEvent.source}-${pendingEvent.id}` }
+          : { kind: 'hrSummary' },
+        dates: hrEvents
+          .filter((event) => event.status === 'PENDING' || event.status === 'IN_PROGRESS')
+          .map((event) => event.occurredAt),
+      });
+    }
+    hrList.forEach((event) => {
+      chain.push(eventCard(event, `hr-event-${event.id}`, false));
+    });
+    dirList.forEach((event) => {
+      chain.push(eventCard(event, `dir-event-${event.id}`, true));
+    });
   }
-  return {
+
+  return buildFlowCanvas({
     key: `hr-${employee.id}`,
-    regions,
-    cards,
-    wires,
-    labels: [
-      { text: '流程', x: 348, y: 198, blue: true },
-      { text: '目录', x: 932, y: 140, blue: true },
-      { text: '同步', x: 932, y: 236 },
-      { text: '状态', x: 754, y: 410, blue: true },
-    ],
-    dots: hrList.length > 0 ? ['M378 246 C386 246 390 140 398 101'] : [],
-    shield: { left: 324, top: 219, icon: ic(IdcardOutlined), label: `${employee.name} · ${employee.employeeNo}`, target: { kind: 'hrSummary' } },
-  };
+    origin,
+    chain,
+    shield: {
+      icon: ic(IdcardOutlined),
+      label: `${employee.name} · ${employee.employeeNo}`,
+      target: { kind: 'hrSummary' },
+    },
+  });
 }
 
 export function buildDrillCanvas(drill: DrillState, ctx: BuildContext): CanvasModel | null {
