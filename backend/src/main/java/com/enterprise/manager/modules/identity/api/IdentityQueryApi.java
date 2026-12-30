@@ -17,4 +17,7 @@ public interface IdentityQueryApi {
 
     /** 查询员工在指定外部提供方下的绑定账号（如 DISCOURSE 论坛用户名）。 */
     Optional<String> findExternalUserId(Long employeeId, String provider);
+
+    /** 按岗位（员工 title）统计员工数量，用于岗位权限配置列表。 */
+    java.util.List<JobTitleCount> countByJobTitle();
 }

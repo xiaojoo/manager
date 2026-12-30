@@ -46,4 +46,12 @@ public interface EmployeeRepository extends JpaRepository<Employee, Long> {
             where r = :role and e.status = :status
             """)
     long countByPlatformRoleAndStatus(@Param("role") PlatformRole role, @Param("status") EmployeeStatus status);
+
+    @Query("""
+            select e.title, count(e) from Employee e
+            where e.title is not null and trim(e.title) <> ''
+            group by e.title
+            order by e.title
+            """)
+    List<Object[]> countByTitle();
 }

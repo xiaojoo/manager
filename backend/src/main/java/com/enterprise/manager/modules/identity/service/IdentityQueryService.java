@@ -2,6 +2,7 @@ package com.enterprise.manager.modules.identity.service;
 
 import com.enterprise.manager.modules.identity.api.EmployeeRef;
 import com.enterprise.manager.modules.identity.api.IdentityQueryApi;
+import com.enterprise.manager.modules.identity.api.JobTitleCount;
 import com.enterprise.manager.modules.identity.entity.Employee;
 import com.enterprise.manager.modules.identity.enums.EmployeeStatus;
 import com.enterprise.manager.modules.identity.enums.ExternalProvider;
@@ -11,6 +12,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.Collection;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -77,6 +79,13 @@ public class IdentityQueryService implements IdentityQueryApi {
         } catch (IllegalArgumentException ex) {
             return Optional.empty();
         }
+    }
+
+    @Override
+    public List<JobTitleCount> countByJobTitle() {
+        return employeeRepository.countByTitle().stream()
+                .map(row -> new JobTitleCount((String) row[0], ((Number) row[1]).longValue()))
+                .toList();
     }
 
     private EmployeeRef toRef(Employee employee) {

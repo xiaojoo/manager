@@ -80,6 +80,7 @@ Flyway 按版本建立业务表、代码与 HR 记录、文件明细、发布记
 
 - **认证双模式**：`app.security.mode=dev` 用请求头模拟登录；`oidc` 校验 Keycloak 签发的 JWT；员工被停用后无法访问。
 - **权限模型**：平台角色（`PLATFORM_ADMIN` / `ORG_ADMIN`）与项目角色（`PROJECT_ADMIN` / `PROJECT_MANAGER` / `ACCEPTOR` / `EXECUTOR`）分离。需求可见范围仅限项目成员；平台管理员可只读查看全局并对 Outbox 运维；审计日志对平台管理员与组织管理员开放。
+- **权限点配置**：权限点目录（22 项，按需求 / 协作 / 交付 / 项目 / 治理 / 组织分类）支持按岗位（含默认岗位兜底）与平台角色勾选授权。平台管理员、组织管理员可维护岗位权限，平台管理员可维护平台角色权限；「成员与权限 → 权限配置」保存后同步到工作流拓扑的岗位与权限视图。当前权限点用于配置与展示，接口级授权仍按平台角色 / 项目角色校验。
 - **需求工作流**：`DRAFT → SUBMITTED → TRIAGE → OPEN → IN_PROGRESS → IN_REVIEW → DONE`，并支持 `REJECTED / ON_HOLD / REWORK / CANCELLED` 与重开；领取采用原子更新防止并发重复领取；转派、挂起、拒绝、重开、取消均需填写理由并留痕。
 - **实施前评估与验收**：业务价值 / 紧急度 / 工作量估算；带权重的验收清单自动计算完成度；验收结论 `PASS` 进入 `DONE`，`REWORK` 退回第 N+1 轮；完成后提出人可提交满意度与及时性反馈。
 - **附件上传**：新建需求与验收（测试通过 / 返工说明）支持上传图片和常用文档（单个 ≤20MB、最多 10 个），在需求详情与验收记录中可预览、下载；元数据落 `attachments` 表，文件通过独立 `FileStorage` 端口存储。当前以 `LocalFileStorage` 写入本机 `app.storage.local-root` 作为占位实现，分布式对象存储适配器以 `TODO(distributed-storage)` 标记，后续替换实现并切换配置即可。

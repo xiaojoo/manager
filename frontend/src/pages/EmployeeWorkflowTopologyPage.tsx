@@ -38,13 +38,14 @@ import {
   UserSwitchOutlined,
 } from '@ant-design/icons';
 import dayjs from 'dayjs';
-import { authApi, evaluationApi, identityApi, notificationApi, projectApi, requirementApi, topologyApi } from '../api/endpoints';
+import { authApi, evaluationApi, identityApi, notificationApi, permissionApi, projectApi, requirementApi, topologyApi } from '../api/endpoints';
 import { describeError } from '../api/http';
 import type {
   EmployeeResponse,
   EmployeeWorkflowTopologyResponse,
   EvaluationBundleResponse,
   NotificationResponse,
+  PermissionConfigResponse,
   ProjectResponse,
   ProjectRole,
   RequirementSummaryResponse,
@@ -418,6 +419,7 @@ export default function EmployeeWorkflowTopologyPage() {
   const [identityApprovals, setIdentityApprovals] = useState<RequirementSummaryResponse[]>([]);
   const [identityTasksLoading, setIdentityTasksLoading] = useState(false);
   const [identityTasksReady, setIdentityTasksReady] = useState(false);
+  const [permConfig, setPermConfig] = useState<PermissionConfigResponse | null>(null);
 
   const multiSelected = selectedTaskIds.length > 1;
   const stageShift = stageShiftOf(!!drill);
@@ -543,6 +545,15 @@ export default function EmployeeWorkflowTopologyPage() {
   useEffect(() => {
     let alive = true;
     projectApi.list().then((list) => alive && setProjects(list)).catch(() => undefined);
+    return () => { alive = false; };
+  }, [refreshTick]);
+
+  useEffect(() => {
+    let alive = true;
+    permissionApi
+      .config()
+      .then((cfg) => { if (alive) setPermConfig(cfg); })
+      .catch(() => undefined);
     return () => { alive = false; };
   }, [refreshTick]);
 
@@ -691,6 +702,7 @@ export default function EmployeeWorkflowTopologyPage() {
     return order.map((key) => map.get(key)!);
   }, [identityApps]);
   // 岗位与权限按「岗位 / 平台角色」分组：父级卡片下每个权限拆成独立卡片
+  // 权限点来自后端「权限配置」（岗位 / 平台角色权限点配置），接口未返回时回退到内置默认展示
   const identityPermGroups = useMemo(() => {
     if (!workflow) return [];
     const groups: Array<{
@@ -700,7 +712,17 @@ export default function EmployeeWorkflowTopologyPage() {
       sub: string;
       cards: JobPermission[];
     }> = [];
-    const jobCards = jobPermissionsOf(workflow.employee.title);
+    const pointNames = new Map((permConfig?.points ?? []).map((p) => [p.code, p.name]));
+    const cardsOf = (codes: string[]): JobPermission[] =>
+      codes.map((code) => ({ label: pointNames.get(code) ?? code, allowed: true }));
+    let jobCards: JobPermission[];
+    if (permConfig) {
+      const title = workflow.employee.title?.trim();
+      const matched = title ? permConfig.jobs.find((job) => job.title === title) : undefined;
+      jobCards = cardsOf(matched ? matched.permissionCodes : permConfig.defaultJobPermissionCodes);
+    } else {
+      jobCards = jobPermissionsOf(workflow.employee.title);
+    }
     groups.push({
       key: 'job',
       kind: 'job',
@@ -709,17 +731,19 @@ export default function EmployeeWorkflowTopologyPage() {
       cards: jobCards,
     });
     (workflow.employee.platformRoles ?? []).forEach((role) => {
-      const cards: JobPermission[] = (ROLE_PERMISSIONS[role] ?? []).map((label) => ({ label, allowed: true }));
+      const roleCards: JobPermission[] = permConfig
+        ? cardsOf(permConfig.roles.find((item) => item.role === role)?.permissionCodes ?? [])
+        : (ROLE_PERMISSIONS[role] ?? []).map((label) => ({ label, allowed: true }));
       groups.push({
         key: `role-${role}`,
         kind: 'role',
         name: PLATFORM_ROLE_META[role as keyof typeof PLATFORM_ROLE_META]?.label ?? role,
-        sub: `${cards.length} 项角色权限`,
-        cards,
+        sub: `${roleCards.length} 项角色权限`,
+        cards: roleCards,
       });
     });
     return groups;
-  }, [workflow]);
+  }, [workflow, permConfig]);
   // 身份拓扑横向树：根节点 → 分支 hub →（申请任务：项目父级 → 任务；其他分支：直接叶子卡片）
   const idtLayout = useMemo(() => {
     if (!showIdentityView || !workflow) return null;

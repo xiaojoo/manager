@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import {
   Alert,
@@ -32,6 +32,7 @@ import type {
 } from '../api/types';
 import { useAuth } from '../auth/AuthContext';
 import { PROVIDER_META, PlatformRoleTags, formatDateTime } from '../ui/meta';
+import PermissionConfigPanel from '../components/PermissionConfigPanel';
 
 const PROVIDERS: ExternalProvider[] = ['WECOM', 'DINGTALK', 'FEISHU', 'KEYCLOAK_UPSTREAM', 'HR', 'LDAP', 'DISCOURSE'];
 
@@ -85,6 +86,139 @@ function OrgTreeView<T>({ nodes, getId, collapsedIds, onToggle, renderNode }: Or
           </div>
         );
       })}
+    </div>
+  );
+}
+
+/** 叶子节点图标色调：不同叶子节点使用不同颜色，便于区分 */
+const LEAF_TONES = ['tone-blue', 'tone-green', 'tone-violet', 'tone-amber', 'tone-rose', 'tone-cyan'];
+function leafTone(id: number): string {
+  return LEAF_TONES[Math.abs(id) % LEAF_TONES.length];
+}
+
+/** 组织树连线：竖向 S 曲线，与工作流拓扑图一致 */
+function orgCurve(x1: number, y1: number, x2: number, y2: number): string {
+  const my = (y1 + y2) / 2;
+  return `M${x1} ${y1} C${x1} ${my} ${x2} ${my} ${x2} ${y2}`;
+}
+
+interface OrgTreeDiagramProps {
+  tone: 'dept' | 'group';
+  icon: ReactNode;
+  title: string;
+  subtitle: string;
+  active: boolean;
+  children: ReactNode;
+}
+
+/**
+ * 组织树画布：卡片沿用工作流拓扑图样式，连线用 SVG 绘制虚线 + 流动圆点，
+ * 位置根据实际布局测量，折叠/展开或窗口尺寸变化时自动重绘。
+ */
+function OrgTreeDiagram({ tone, icon, title, subtitle, active, children }: OrgTreeDiagramProps) {
+  const boxRef = useRef<HTMLDivElement>(null);
+  const [links, setLinks] = useState<string[]>([]);
+  const [size, setSize] = useState({ w: 0, h: 0 });
+
+  useEffect(() => {
+    if (!active) return undefined;
+    const box = boxRef.current;
+    if (!box) return undefined;
+    let raf = 0;
+    let lastSig = '';
+
+    const draw = () => {
+      raf = 0;
+      const cr = box.getBoundingClientRect();
+      if (cr.width < 1 || cr.height < 1) return;
+      const ox = cr.left + box.clientLeft - box.scrollLeft;
+      const oy = cr.top + box.clientTop - box.scrollTop;
+      const rootEl = box.querySelector<HTMLElement>('.org-tree-root-node');
+      const next: string[] = [];
+
+      const edge = (el: HTMLElement) => {
+        const r = el.getBoundingClientRect();
+        return { cx: r.left + r.width / 2 - ox, top: r.top - oy, bottom: r.bottom - oy };
+      };
+
+      const walk = (parent: HTMLElement, container: HTMLElement) => {
+        const p = edge(parent);
+        Array.from(container.children).forEach((child) => {
+          if (!(child instanceof HTMLElement) || !child.classList.contains('org-tree-node-wrap')) return;
+          const card = Array.from(child.children).find(
+            (c): c is HTMLElement => c instanceof HTMLElement && c.classList.contains('org-tree-card'),
+          );
+          if (!card) return;
+          const c = edge(card);
+          next.push(orgCurve(p.cx, p.bottom, c.cx, c.top));
+          const sub = Array.from(child.children).find(
+            (n): n is HTMLElement => n instanceof HTMLElement && n.classList.contains('org-tree-children'),
+          );
+          if (sub) walk(card, sub);
+        });
+      };
+
+      const top = box.querySelector<HTMLElement>('.org-tree-body > .org-tree-children');
+      if (rootEl && top) walk(rootEl, top);
+
+      // SVG 与滚动容器同尺寸，避免自身撑出滚动区域（只作为连线覆盖层）
+      const w = box.clientWidth;
+      const h = box.clientHeight;
+      if (w < 1 || h < 1) return;
+      const sig = `${w}x${h}|${next.join('|')}`;
+      if (sig === lastSig) return;
+      lastSig = sig;
+      setSize({ w, h });
+      setLinks(next);
+    };
+
+    const schedule = () => {
+      if (!raf) raf = requestAnimationFrame(draw);
+    };
+    schedule();
+    const ro = new ResizeObserver(schedule);
+    ro.observe(box);
+    const mo = new MutationObserver(schedule);
+    mo.observe(box, { childList: true, subtree: true });
+    window.addEventListener('resize', schedule);
+    return () => {
+      if (raf) cancelAnimationFrame(raf);
+      ro.disconnect();
+      mo.disconnect();
+      window.removeEventListener('resize', schedule);
+    };
+  }, [active]);
+
+  return (
+    <div className="org-tree-panel org-tree-canvas" ref={boxRef}>
+      {size.w > 0 && (
+        <svg
+          className="org-tree-lines"
+          width={size.w}
+          height={size.h}
+          viewBox={`0 0 ${size.w} ${size.h}`}
+          aria-hidden="true"
+        >
+          {links.map((d, index) => (
+            <Fragment key={index}>
+              <path className="org-wire" d={d} />
+              <circle className="org-wdot" r="2.6" fill={index % 2 === 0 ? '#2f6fed' : '#5f8fe8'}>
+                <animateMotion dur={index % 2 === 0 ? '3.6s' : '4.4s'} repeatCount="indefinite" path={d} />
+              </circle>
+            </Fragment>
+          ))}
+        </svg>
+      )}
+      <div className="org-tree-root">
+        <div className={`org-tree-root-node${tone === 'group' ? ' org-tree-root-group' : ''}`}>
+          <span className="org-tree-root-icon">{icon}</span>
+          <div className="org-tree-root-text">
+            <b>{title}</b>
+            <span>{subtitle}</span>
+          </div>
+        </div>
+      </div>
+      <div className="org-tree-body">{children}</div>
     </div>
   );
 }
@@ -647,7 +781,7 @@ export default function OrgPage() {
       }}
     >
       <div className="org-tree-card-top">
-        <span className="org-tree-icon"><ApartmentOutlined /></span>
+        <span className={`org-tree-icon${opts.hasChildren ? '' : ` ${leafTone(d.id)}`}`}><ApartmentOutlined /></span>
         <div className="org-tree-card-title">
           <b>{d.name}</b>
           <span className="mono">{d.code}</span>
@@ -665,7 +799,7 @@ export default function OrgPage() {
         )}
       </div>
       <div className="org-tree-card-meta">
-        <Tag color={d.active ? 'green' : 'default'}>{d.active ? '启用' : '已停用'}</Tag>
+        <span className={`org-pill${d.active ? '' : ' off'}`}>{d.active ? '启用' : '已停用'}</span>
         <span>{d.employeeCount} 人</span>
       </div>
       {isOrgAdmin && (
@@ -720,7 +854,7 @@ export default function OrgPage() {
       }}
     >
       <div className="org-tree-card-top">
-        <span className="org-tree-icon org-tree-icon-group"><TeamOutlined /></span>
+        <span className={`org-tree-icon${opts.hasChildren ? ' org-tree-icon-group' : ` ${leafTone(g.id)}`}`}><TeamOutlined /></span>
         <div className="org-tree-card-title">
           <b>{g.name}</b>
           <span>{g.memberCount} 名成员</span>
@@ -778,26 +912,21 @@ export default function OrgPage() {
       {deptTreeData.length === 0 ? (
         <div className="muted" style={{ padding: '16px 0' }}>暂无部门</div>
       ) : (
-        <div className="org-tree-panel org-tree-canvas">
-          <div className="org-tree-root">
-            <div className="org-tree-root-node org-tree-root-danger">
-              <span className="org-tree-root-icon"><ApartmentOutlined /></span>
-              <div className="org-tree-root-text">
-                <b>部门机构</b>
-                <span>共 {departments.length} 个部门 · 点击箭头展开或折叠下级</span>
-              </div>
-            </div>
-          </div>
-          <div className="org-tree-body">
-            <OrgTreeView
-              nodes={deptTreeData}
-              getId={(d) => d.id}
-              collapsedIds={deptCollapsed}
-              onToggle={toggleDept}
-              renderNode={renderDeptCard}
-            />
-          </div>
-        </div>
+        <OrgTreeDiagram
+          tone="dept"
+          icon={<ApartmentOutlined />}
+          title="部门机构"
+          subtitle={`共 ${departments.length} 个部门 · 点击箭头展开或折叠下级`}
+          active={activeTab === 'departments'}
+        >
+          <OrgTreeView
+            nodes={deptTreeData}
+            getId={(d) => d.id}
+            collapsedIds={deptCollapsed}
+            onToggle={toggleDept}
+            renderNode={renderDeptCard}
+          />
+        </OrgTreeDiagram>
       )}
     </>
   );
@@ -817,32 +946,27 @@ export default function OrgPage() {
         )}
       </div>
       {groupsError && <Alert type="error" showIcon title="加载项目组失败" description={groupsError} style={{ marginBottom: 12 }} />}
-      <div className="org-tree-panel org-tree-canvas">
-        {groupTreeData.length === 0 ? (
+      {groupTreeData.length === 0 ? (
+        <div className="org-tree-panel org-tree-canvas">
           <div className="muted" style={{ padding: '16px 0' }}>暂无项目组，点击右上角新建</div>
-        ) : (
-          <>
-            <div className="org-tree-root">
-              <div className="org-tree-root-node org-tree-root-group">
-                <span className="org-tree-root-icon"><TeamOutlined /></span>
-                <div className="org-tree-root-text">
-                  <b>项目组</b>
-                  <span>共 {projectGroups.length} 个项目组 · 点击卡片查看成员与添加人员</span>
-                </div>
-              </div>
-            </div>
-            <div className="org-tree-body">
-              <OrgTreeView
-                nodes={groupTreeData}
-                getId={(g) => g.id}
-                collapsedIds={groupCollapsed}
-                onToggle={toggleGroup}
-                renderNode={renderGroupCard}
-              />
-            </div>
-          </>
-        )}
-      </div>
+        </div>
+      ) : (
+        <OrgTreeDiagram
+          tone="group"
+          icon={<TeamOutlined />}
+          title="项目组"
+          subtitle={`共 ${projectGroups.length} 个项目组 · 点击卡片查看成员与添加人员`}
+          active={activeTab === 'projectGroups'}
+        >
+          <OrgTreeView
+            nodes={groupTreeData}
+            getId={(g) => g.id}
+            collapsedIds={groupCollapsed}
+            onToggle={toggleGroup}
+            renderNode={renderGroupCard}
+          />
+        </OrgTreeDiagram>
+      )}
     </>
   );
 
@@ -873,6 +997,9 @@ export default function OrgPage() {
           { key: 'employees', label: '员工目录', children: employeeTab },
           { key: 'departments', label: '部门机构', children: departmentTab },
           { key: 'projectGroups', label: '项目组', children: projectGroupTab },
+          ...(isOrgAdmin || isPlatformAdmin
+            ? [{ key: 'permissions', label: '权限配置', children: <PermissionConfigPanel /> }]
+            : []),
         ]}
       />
 
@@ -1169,7 +1296,7 @@ export default function OrgPage() {
               </div>
             )}
             <div className="detail-section-title">添加人员</div>
-            <div className="org-group-search">
+            <div className="org-group-add org-group-search">
               <Input
                 allowClear
                 prefix={<SearchOutlined />}

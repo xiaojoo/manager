@@ -817,6 +817,8 @@ body.theme-dark .hall-card-issued {
 .hall-tree {
   --hall-wire: rgba(47, 111, 237, 0.22);
   --hall-wire-soft: rgba(47, 111, 237, 0.14);
+  --hall-col-max: 196px;
+  --hall-tree-max: calc((var(--hall-col-max) + 10px) * 6);
   display: flex;
   flex-direction: column;
   align-items: stretch;
@@ -926,6 +928,8 @@ body.theme-dark .hall-tree-drill {
 .hall-tree-bus {
   position: relative;
   width: 100%;
+  max-width: var(--hall-tree-max);
+  margin-inline: auto;
   height: 24px;
   flex: none;
 }
@@ -957,6 +961,8 @@ body.theme-dark .hall-tree-drill {
   grid-template-columns: repeat(6, minmax(0, 1fr));
   align-items: start;
   width: 100%;
+  max-width: var(--hall-tree-max);
+  margin-inline: auto;
 }
 
 .hall-tree-rarity {
@@ -2453,6 +2459,7 @@ body.theme-dark .hall-action-hint {
 
   .hall-tree-columns {
     grid-template-columns: repeat(3, minmax(0, 1fr));
+    max-width: calc((var(--hall-col-max) + 10px) * 3);
     row-gap: 18px;
   }
 

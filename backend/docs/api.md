@@ -64,6 +64,18 @@
 | POST | `/api/employees/{employeeId}/external-accounts` | ORG_ADMIN | `{ provider, tenantId, externalUserId, displayName? }`；同 provider+tenantId+externalUserId 仅可绑定一名员工 |
 | DELETE | `/api/external-accounts/{bindingId}` | ORG_ADMIN | 解绑外部账号 |
 
+## 岗位与平台角色权限点配置（permission）
+
+| 方法 | 路径 | 权限 | 请求 / 说明 |
+| --- | --- | --- | --- |
+| GET | `/api/permission-config` | 登录 | 返回权限点目录与配置：`points`（`code,name,category,description,sortOrder`）、`defaultJobPermissionCodes`（默认岗位兜底，员工岗位为空或未匹配时使用）、`jobs`（`title,employeeCount,permissionCodes`）、`roles`（`role,label,permissionCodes`） |
+| PUT | `/api/permission-config/jobs` | PLATFORM_ADMIN / ORG_ADMIN | `{ title?: string \| null, permissionCodes: string[] }`；整体替换该岗位已开通权限点；`title` 为空表示默认岗位（兜底） |
+| PUT | `/api/permission-config/platform-roles/{role}` | PLATFORM_ADMIN | `{ permissionCodes: string[] }`；`role` 取 `PLATFORM_ADMIN` / `ORG_ADMIN`，整体替换该平台角色已开通权限点 |
+
+- 权限点目录由 Flyway 初始化（22 项，按 `需求 / 协作 / 交付 / 项目 / 治理 / 组织` 分类），岗位与平台角色的初始勾选值与既有展示一致；未知权限点编码或未知平台角色返回 400。
+- 保存操作记录审计日志（`JOB_PERMISSIONS_UPDATED` / `PLATFORM_ROLE_PERMISSIONS_UPDATED`），并返回更新后的全量配置。
+- 当前配置用于「成员与权限 → 权限配置」页面以及工作流拓扑「岗位与权限」视图的展示；接口级业务授权仍沿用既有平台角色 / 项目角色校验，尚未按权限点逐项拦截。
+
 ## 项目与成员（project）
 
 | 方法 | 路径 | 权限 | 请求 / 说明 |

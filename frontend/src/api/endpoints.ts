@@ -18,6 +18,7 @@ import type {
   OutboxEventResponse,
   OutboxStatus,
   PageResult,
+  PermissionConfigResponse,
   PlatformRole,
   ProjectDetailResponse,
   ProjectGroupResponse,
@@ -306,4 +307,14 @@ export const taskHallApi = {
   reject: (id: number, payload: TaskHallRejectPayload) =>
     http.post<TaskHallTaskResponse>(`/task-hall/tasks/${id}/reject`, payload),
   close: (id: number) => http.post<TaskHallTaskResponse>(`/task-hall/tasks/${id}/close`),
+};
+
+// ------------------------------------------------------------------ 权限点配置
+
+export const permissionApi = {
+  config: () => http.get<PermissionConfigResponse>('/permission-config'),
+  saveJob: (title: string | null, permissionCodes: string[]) =>
+    http.put<PermissionConfigResponse>('/permission-config/jobs', { title, permissionCodes }),
+  saveRole: (role: PlatformRole, permissionCodes: string[]) =>
+    http.put<PermissionConfigResponse>(`/permission-config/platform-roles/${role}`, { permissionCodes }),
 };

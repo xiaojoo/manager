@@ -647,3 +647,32 @@ export interface TaskHallOverviewResponse {
   stats: TaskHallStatsResponse;
   me: TaskHallMeResponse;
 }
+
+// ------------------------------------------------------------------ 权限点配置
+
+export interface PermissionPoint {
+  code: string;
+  name: string;
+  category: string;
+  description: string | null;
+  sortOrder: number;
+}
+
+export interface JobPermissionConfig {
+  title: string;
+  employeeCount: number;
+  permissionCodes: string[];
+}
+
+export interface RolePermissionConfig {
+  role: PlatformRole;
+  label: string;
+  permissionCodes: string[];
+}
+
+export interface PermissionConfigResponse {
+  points: PermissionPoint[];
+  defaultJobPermissionCodes: string[];
+  jobs: JobPermissionConfig[];
+  roles: RolePermissionConfig[];
+}
