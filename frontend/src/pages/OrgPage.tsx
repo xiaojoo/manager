@@ -18,7 +18,34 @@ import {
   Tag,
   Typography,
 } from 'antd';
-import { ApartmentOutlined, DeleteOutlined, DownOutlined, EditOutlined, PlusOutlined, ReloadOutlined, SearchOutlined, StopOutlined, TeamOutlined, UserAddOutlined } from '@ant-design/icons';
+import {
+  ApartmentOutlined,
+  BankOutlined,
+  BranchesOutlined,
+  BuildOutlined,
+  BulbOutlined,
+  ClusterOutlined,
+  CodeOutlined,
+  DeleteOutlined,
+  DeploymentUnitOutlined,
+  DownOutlined,
+  EditOutlined,
+  ExperimentOutlined,
+  GlobalOutlined,
+  NodeIndexOutlined,
+  PlusOutlined,
+  ProjectOutlined,
+  ReloadOutlined,
+  RocketOutlined,
+  SearchOutlined,
+  ShopOutlined,
+  SolutionOutlined,
+  StopOutlined,
+  TeamOutlined,
+  ToolOutlined,
+  UserAddOutlined,
+  UsergroupAddOutlined,
+} from '@ant-design/icons';
 import { Link } from 'react-router-dom';
 import { identityApi } from '../api/endpoints';
 import { describeError } from '../api/http';
@@ -96,6 +123,32 @@ function leafTone(id: number): string {
   return LEAF_TONES[Math.abs(id) % LEAF_TONES.length];
 }
 
+/** 节点图标轮换：不同部门 / 项目组使用不同图标，避免整棵树图标千篇一律 */
+const DEPT_ICONS = [
+  BankOutlined,
+  BuildOutlined,
+  ClusterOutlined,
+  ShopOutlined,
+  GlobalOutlined,
+  DeploymentUnitOutlined,
+  ExperimentOutlined,
+  NodeIndexOutlined,
+];
+const GROUP_ICONS = [
+  UsergroupAddOutlined,
+  ProjectOutlined,
+  RocketOutlined,
+  BulbOutlined,
+  ToolOutlined,
+  CodeOutlined,
+  BranchesOutlined,
+  SolutionOutlined,
+];
+function pickNodeIcon(icons: typeof DEPT_ICONS, id: number): ReactNode {
+  const Icon = icons[Math.abs(id) % icons.length];
+  return <Icon />;
+}
+
 /** 组织树连线：竖向 S 曲线，与工作流拓扑图一致 */
 function orgCurve(x1: number, y1: number, x2: number, y2: number): string {
   const my = (y1 + y2) / 2;
@@ -119,6 +172,8 @@ function OrgTreeDiagram({ tone, icon, title, subtitle, active, children }: OrgTr
   const boxRef = useRef<HTMLDivElement>(null);
   const [links, setLinks] = useState<string[]>([]);
   const [size, setSize] = useState({ w: 0, h: 0 });
+  // 根卡片与下方节点卡片保持同宽同高
+  const [rootSize, setRootSize] = useState({ w: 0, h: 0 });
 
   useEffect(() => {
     if (!active) return undefined;
@@ -134,6 +189,16 @@ function OrgTreeDiagram({ tone, icon, title, subtitle, active, children }: OrgTr
       const ox = cr.left + box.clientLeft - box.scrollLeft;
       const oy = cr.top + box.clientTop - box.scrollTop;
       const rootEl = box.querySelector<HTMLElement>('.org-tree-root-node');
+      // 以第一张节点卡片为基准，让根卡片宽高与其一致
+      const firstCard = box.querySelector<HTMLElement>('.org-tree-card');
+      if (firstCard) {
+        const fr = firstCard.getBoundingClientRect();
+        const rw = Math.round(fr.width);
+        const rh = Math.round(fr.height);
+        if (rw > 0 && rh > 0) {
+          setRootSize((prev) => (prev.w === rw && prev.h === rh ? prev : { w: rw, h: rh }));
+        }
+      }
       const next: string[] = [];
 
       const edge = (el: HTMLElement) => {
@@ -210,7 +275,10 @@ function OrgTreeDiagram({ tone, icon, title, subtitle, active, children }: OrgTr
         </svg>
       )}
       <div className="org-tree-root">
-        <div className={`org-tree-root-node${tone === 'group' ? ' org-tree-root-group' : ''}`}>
+        <div
+          className={`org-tree-root-node${tone === 'group' ? ' org-tree-root-group' : ''}`}
+          style={rootSize.w > 0 ? { width: rootSize.w, height: rootSize.h } : undefined}
+        >
           <span className="org-tree-root-icon">{icon}</span>
           <div className="org-tree-root-text">
             <b>{title}</b>
@@ -781,7 +849,7 @@ export default function OrgPage() {
       }}
     >
       <div className="org-tree-card-top">
-        <span className={`org-tree-icon${opts.hasChildren ? '' : ` ${leafTone(d.id)}`}`}><ApartmentOutlined /></span>
+        <span className={`org-tree-icon${opts.hasChildren ? '' : ` ${leafTone(d.id)}`}`}>{pickNodeIcon(DEPT_ICONS, d.id)}</span>
         <div className="org-tree-card-title">
           <b>{d.name}</b>
           <span className="mono">{d.code}</span>
@@ -854,7 +922,7 @@ export default function OrgPage() {
       }}
     >
       <div className="org-tree-card-top">
-        <span className={`org-tree-icon${opts.hasChildren ? ' org-tree-icon-group' : ` ${leafTone(g.id)}`}`}><TeamOutlined /></span>
+        <span className={`org-tree-icon${opts.hasChildren ? ' org-tree-icon-group' : ` ${leafTone(g.id)}`}`}>{pickNodeIcon(GROUP_ICONS, g.id)}</span>
         <div className="org-tree-card-title">
           <b>{g.name}</b>
           <span>{g.memberCount} 名成员</span>
@@ -916,7 +984,7 @@ export default function OrgPage() {
           tone="dept"
           icon={<ApartmentOutlined />}
           title="部门机构"
-          subtitle={`共 ${departments.length} 个部门 · 点击箭头展开或折叠下级`}
+          subtitle={`共 ${departments.length} 个部门`}
           active={activeTab === 'departments'}
         >
           <OrgTreeView
@@ -955,7 +1023,7 @@ export default function OrgPage() {
           tone="group"
           icon={<TeamOutlined />}
           title="项目组"
-          subtitle={`共 ${projectGroups.length} 个项目组 · 点击卡片查看成员与添加人员`}
+          subtitle={`共 ${projectGroups.length} 个项目组`}
           active={activeTab === 'projectGroups'}
         >
           <OrgTreeView

@@ -36,8 +36,20 @@ export default function NotificationBell() {
   const loadList = useCallback(async () => {
     setLoading(true);
     try {
-      const page = await notificationApi.list({ page: 0, size: 8 }, notifyUser);
-      setItems(page.items);
+      // 拉取全部未读，保证列表中的未读条数与顶部徽标数字一致；再补最近若干条已读
+      const unreadItems: NotificationResponse[] = [];
+      let page = 0;
+      let total = 0;
+      for (;;) {
+        const result = await notificationApi.list({ unreadOnly: true, page, size: 100 }, notifyUser);
+        unreadItems.push(...result.items);
+        total = result.total;
+        if (result.items.length < 100 || unreadItems.length >= total || page >= 19) break;
+        page += 1;
+      }
+      const recent = await notificationApi.list({ page: 0, size: 8 }, notifyUser);
+      const readRecent = recent.items.filter((item) => !!item.readAt);
+      setItems([...unreadItems, ...readRecent]);
     } catch (err) {
       message.error(describeError(err));
     } finally {

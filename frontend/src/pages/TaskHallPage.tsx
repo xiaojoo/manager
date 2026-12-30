@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { ReactNode } from 'react';
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import type { CSSProperties, ReactNode, PointerEvent as ReactPointerEvent } from 'react';
 import {
   App,
   Button,
@@ -33,6 +33,7 @@ import {
   RollbackOutlined,
   SearchOutlined,
   SendOutlined,
+  ShareAltOutlined,
   StarFilled,
   TeamOutlined,
   ThunderboltOutlined,
@@ -99,6 +100,22 @@ interface CategoryGroup {
   tasks: TaskHallTaskResponse[];
 }
 
+type HallView = 'columns' | 'tree';
+const HALL_VIEW_STORAGE_KEY = 'manager.taskHallView';
+
+/** 树形视图布局常量：单列类别宽 / 类别间距 / 等级分支间距 / 等级节点宽 / 空枝占位宽 */
+const BIGTREE_CAT_W = 178;
+const BIGTREE_CAT_GAP = 14;
+const BIGTREE_BRANCH_GAP = 26;
+const BIGTREE_RARITY_W = 180;
+const BIGTREE_EMPTY_W = 150;
+
+/** 树形视图连线：竖向 S 曲线，与组织树 / 工作流拓扑图一致 */
+function hallCurve(x1: number, y1: number, x2: number, y2: number): string {
+  const my = (y1 + y2) / 2;
+  return `M${x1} ${y1} C${x1} ${my} ${x2} ${my} ${x2} ${y2}`;
+}
+
 /** 带高度过渡的折叠容器：展开/收起均平滑过渡，展开完成后高度回落为 auto。 */
 function Collapsible({
   open,
@@ -144,6 +161,405 @@ function Collapsible({
   return (
     <div ref={wrapRef} className={className} style={{ overflow: 'hidden' }}>
       <div ref={innerRef} className="hall-tree-expand-inner">{children}</div>
+    </div>
+  );
+}
+
+/** 悬赏任务卡片：列式视图与树形视图共用 */
+function HallTaskCard({
+  task,
+  active,
+  onOpen,
+}: {
+  task: TaskHallTaskResponse;
+  active: boolean;
+  onOpen: (id: number) => void;
+}) {
+  return (
+    <article
+      className={`hall-tree-task status-${task.status.toLowerCase()}${active ? ' active' : ''}`}
+      role="button"
+      tabIndex={0}
+      onClick={() => onOpen(task.id)}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          onOpen(task.id);
+        }
+      }}
+    >
+      <div className="hall-tree-task-top">
+        <span className={`hall-status-pill status-${task.status.toLowerCase()}`}>{task.statusLabel}</span>
+      </div>
+      <h3 className="hall-tree-task-title">{task.title}</h3>
+      <p className="hall-tree-task-summary">{task.summary}</p>
+      <div className="hall-card-issuer">
+        <span className="hall-card-issuer-name">
+          <TeamOutlined /> {task.issuerName}
+        </span>
+        {task.issuedByMe && <span className="hall-card-issued">我发布的</span>}
+      </div>
+      <div className="hall-card-deadline">
+        <ClockCircleOutlined />
+        <span>截止 {formatDate(task.deadline)}</span>
+        <em className={task.remainingDays <= 2 && task.status !== 'DONE' ? 'urgent' : ''}>
+          {deadlineText(task)}
+        </em>
+      </div>
+      <div className="hall-tree-task-foot">
+        <span className="hall-reward-points">
+          <ThunderboltOutlined /> {task.rewardPoints}
+          <small>功勋</small>
+        </span>
+        <span className="hall-card-enter">
+          {cardActionText(task)}
+          <ArrowRightOutlined />
+        </span>
+      </div>
+      {task.rewardTitle && <span className="hall-reward-title">{task.rewardTitle}</span>}
+      {task.status !== 'OPEN' && task.claimerName && (
+        <div className="hall-card-claimer">
+          {task.claimedByMe ? <CheckCircleFilled /> : <UserOutlined />}
+          {claimerStateText(task)}
+        </div>
+      )}
+    </article>
+  );
+}
+
+interface HallBigTreeProps {
+  groupedTasks: Map<TaskHallRarity, Map<string, CategoryGroup>>;
+  totalTasks: number;
+  collapsedRarities: Set<TaskHallRarity>;
+  collapsedCategories: Set<string>;
+  onToggleRarity: (rarity: TaskHallRarity) => void;
+  onToggleCategory: (key: string) => void;
+  detailId: number | null;
+  onOpenTask: (id: number) => void;
+}
+
+interface BigTreeView {
+  x: number;
+  y: number;
+  zoom: number;
+}
+
+const BIGTREE_ZOOM_MIN = 0.35;
+const BIGTREE_ZOOM_MAX = 1.6;
+
+function clampBigTreeZoom(value: number, min = BIGTREE_ZOOM_MIN) {
+  return Math.min(BIGTREE_ZOOM_MAX, Math.max(min, Number(value.toFixed(3))));
+}
+
+/**
+ * 悬赏大厅树形视图（全厅一棵大树）：
+ * 任务大厅 → 6 个等级节点 → 各类别节点 → 悬赏卡片。
+ * 分支按子树宽度自适应居中排布，连线用 SVG 虚线 + 流动圆点；
+ * 整个视图是一块画布：滚轮缩放、拖动平移，无滚动条。
+ */
+function HallBigTree({
+  groupedTasks,
+  totalTasks,
+  collapsedRarities,
+  collapsedCategories,
+  onToggleRarity,
+  onToggleCategory,
+  detailId,
+  onOpenTask,
+}: HallBigTreeProps) {
+  const shellRef = useRef<HTMLDivElement | null>(null);
+  const boxRef = useRef<HTMLDivElement | null>(null);
+  const dragRef = useRef<{ x: number; y: number; ox: number; oy: number } | null>(null);
+  const viewRef = useRef<BigTreeView>({ x: 0, y: 0, zoom: 1 });
+  const fittedRef = useRef(false);
+  const [view, setView] = useState<BigTreeView>({ x: 0, y: 0, zoom: 1 });
+  const [dragging, setDragging] = useState(false);
+  const [links, setLinks] = useState<string[]>([]);
+  const [size, setSize] = useState({ w: 0, h: 0 });
+  viewRef.current = view;
+
+  const fitCanvas = useCallback((mode: 'height' | 'all') => {
+    const shell = shellRef.current;
+    const box = boxRef.current;
+    if (!shell || !box) return;
+    const cw = shell.clientWidth;
+    const ch = shell.clientHeight;
+    const bw = box.offsetWidth;
+    const bh = box.offsetHeight;
+    if (cw < 1 || ch < 1 || bw < 1 || bh < 1) return;
+    const fit = mode === 'all'
+      ? Math.min((cw - 28) / bw, (ch - 28) / bh)
+      : (ch - 24) / bh;
+    setView({ x: 0, y: 0, zoom: clampBigTreeZoom(Math.min(1, fit)) });
+  }, []);
+
+  useEffect(() => {
+    const box = boxRef.current;
+    if (!box) return undefined;
+    let raf = 0;
+    let lastSig = '';
+
+    const draw = () => {
+      raf = 0;
+      const cr = box.getBoundingClientRect();
+      if (cr.width < 1 || cr.height < 1) return;
+      const z = viewRef.current.zoom || 1;
+      const ox = cr.left;
+      const oy = cr.top;
+      const round = (n: number) => Math.round(n * 10) / 10;
+      const rectOf = (el: HTMLElement) => {
+        const r = el.getBoundingClientRect();
+        return {
+          cx: round((r.left + r.width / 2 - ox) / z),
+          top: round((r.top - oy) / z),
+          bottom: round((r.bottom - oy) / z),
+        };
+      };
+      const next: string[] = [];
+      const rootEl = box.querySelector<HTMLElement>('.hall-bigtree-root .hall-tree-root-node');
+      if (rootEl) {
+        const rootRect = rectOf(rootEl);
+        box.querySelectorAll<HTMLElement>('.hall-bigtree-branch').forEach((branch) => {
+          const rarityEl = branch.querySelector<HTMLElement>(':scope > .hall-bigtree-rarity');
+          if (!rarityEl) return;
+          const rarityRect = rectOf(rarityEl);
+          next.push(hallCurve(rootRect.cx, rootRect.bottom, rarityRect.cx, rarityRect.top));
+          branch
+            .querySelectorAll<HTMLElement>(':scope > .hall-bigtree-cats > .hall-bigtree-cat > .hall-bigtree-cat-head')
+            .forEach((head) => {
+              const headRect = rectOf(head);
+              next.push(hallCurve(rarityRect.cx, rarityRect.bottom, headRect.cx, headRect.top));
+            });
+        });
+      }
+      const w = box.offsetWidth;
+      const h = box.offsetHeight;
+      if (w < 1 || h < 1) return;
+      if (!fittedRef.current) {
+        fittedRef.current = true;
+        fitCanvas('all');
+      }
+      const sig = `${w}x${h}|${next.join('|')}`;
+      if (sig === lastSig) return;
+      lastSig = sig;
+      setSize({ w, h });
+      setLinks(next);
+    };
+
+    const schedule = () => {
+      if (!raf) raf = requestAnimationFrame(draw);
+    };
+    schedule();
+    const ro = new ResizeObserver(schedule);
+    ro.observe(box);
+    const mo = new MutationObserver(schedule);
+    mo.observe(box, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'style'] });
+    window.addEventListener('resize', schedule);
+    return () => {
+      if (raf) cancelAnimationFrame(raf);
+      ro.disconnect();
+      mo.disconnect();
+      window.removeEventListener('resize', schedule);
+    };
+  }, [fitCanvas]);
+
+  // 滚轮缩放画布（以鼠标位置为中心）
+  useEffect(() => {
+    const shell = shellRef.current;
+    if (!shell) return undefined;
+    const onWheel = (event: WheelEvent) => {
+      event.preventDefault();
+      const rect = shell.getBoundingClientRect();
+      const mx = event.clientX - (rect.left + rect.width / 2);
+      const my = event.clientY - (rect.top + rect.height / 2);
+      const factor = event.deltaY > 0 ? 0.9 : 1.1;
+      setView((prev) => {
+        const next = clampBigTreeZoom(prev.zoom * factor);
+        if (next === prev.zoom) return prev;
+        const k = next / prev.zoom;
+        return { x: mx - (mx - prev.x) * k, y: my - (my - prev.y) * k, zoom: next };
+      });
+    };
+    shell.addEventListener('wheel', onWheel, { passive: false });
+    return () => shell.removeEventListener('wheel', onWheel);
+  }, []);
+
+  const zoomBy = (factor: number) => {
+    setView((prev) => {
+      const next = clampBigTreeZoom(prev.zoom * factor);
+      if (next === prev.zoom) return prev;
+      const k = next / prev.zoom;
+      return { x: prev.x * k, y: prev.y * k, zoom: next };
+    });
+  };
+
+  const handlePointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (event.button !== 0) return;
+    const target = event.target as HTMLElement;
+    if (target.closest('button, article, a, input, textarea, [role="button"]')) return;
+    dragRef.current = { x: event.clientX, y: event.clientY, ox: viewRef.current.x, oy: viewRef.current.y };
+    event.currentTarget.setPointerCapture(event.pointerId);
+    setDragging(true);
+  };
+
+  const handlePointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const drag = dragRef.current;
+    if (!drag) return;
+    setView((prev) => ({
+      ...prev,
+      x: drag.ox + event.clientX - drag.x,
+      y: drag.oy + event.clientY - drag.y,
+    }));
+  };
+
+  const endDrag = () => {
+    if (!dragRef.current) return;
+    dragRef.current = null;
+    setDragging(false);
+  };
+
+  return (
+    <div
+      ref={shellRef}
+      className={`hall-bigtree-shell${dragging ? ' dragging' : ''}`}
+      onPointerDown={handlePointerDown}
+      onPointerMove={handlePointerMove}
+      onPointerUp={endDrag}
+      onPointerCancel={endDrag}
+    >
+      <div
+        className="hall-bigtree"
+        ref={boxRef}
+        style={{
+          '--bigtree-gap': `${BIGTREE_BRANCH_GAP}px`,
+          zoom: view.zoom,
+          transform: `translate(-50%, -50%) translate(${view.x / view.zoom}px, ${view.y / view.zoom}px)`,
+        } as CSSProperties}
+      >
+        {size.w > 0 && (
+          <svg
+            className="hall-bigtree-lines"
+            width={size.w}
+            height={size.h}
+            viewBox={`0 0 ${size.w} ${size.h}`}
+            aria-hidden="true"
+          >
+            {links.map((d, index) => (
+              <Fragment key={index}>
+                <path className="hall-wire" d={d} />
+                <circle className="hall-wdot" r="2.6" fill={index % 2 === 0 ? '#2f6fed' : '#5f8fe8'}>
+                  <animateMotion dur={index % 2 === 0 ? '3.6s' : '4.4s'} repeatCount="indefinite" path={d} />
+                </circle>
+              </Fragment>
+            ))}
+          </svg>
+        )}
+        <div className="hall-bigtree-root">
+          <div className="hall-tree-root-node">
+            <span className="hall-tree-root-icon"><ApartmentOutlined /></span>
+            <div className="hall-tree-root-text">
+              <b>任务大厅</b>
+              <span>共 {totalTasks} 桩悬赏 · 等级为父节点，类别为叶子节点</span>
+            </div>
+          </div>
+        </div>
+        <div className="hall-bigtree-branches">
+          {RARITY_BRANCHES.map((branch) => {
+            const categoryMap = groupedTasks.get(branch.key) ?? new Map<string, CategoryGroup>();
+            const categoryGroups = Array.from(categoryMap.values());
+            const tasks = categoryGroups.flatMap((group) => group.tasks);
+            const totalPoints = tasks.reduce((sum, task) => sum + task.rewardPoints, 0);
+            const rarityCollapsed = collapsedRarities.has(branch.key);
+            const hasTasks = tasks.length > 0;
+            const branchWidth =
+              rarityCollapsed || !hasTasks
+                ? Math.max(BIGTREE_RARITY_W, BIGTREE_EMPTY_W)
+                : Math.max(
+                    BIGTREE_RARITY_W,
+                    categoryGroups.length * BIGTREE_CAT_W + (categoryGroups.length - 1) * BIGTREE_CAT_GAP,
+                  );
+            return (
+              <section
+                key={branch.key}
+                className={`hall-bigtree-branch rarity-${branch.key.toLowerCase()}${rarityCollapsed ? ' collapsed' : ''}${hasTasks ? '' : ' is-empty'}`}
+                style={{ width: branchWidth }}
+              >
+                <button
+                  type="button"
+                  className="hall-bigtree-rarity"
+                  aria-expanded={!rarityCollapsed}
+                  onClick={() => onToggleRarity(branch.key)}
+                >
+                  <span className="hall-tree-caret" aria-hidden="true"><DownOutlined /></span>
+                  <span className="hall-tree-leaf-glyph">{branch.glyph}</span>
+                  <span className="hall-tree-rarity-info">
+                    <b>{branch.label}</b>
+                    <em>{branch.motto}</em>
+                  </span>
+                  <span className="hall-tree-rarity-stats">
+                    <span className="hall-tree-leaf-count">{tasks.length}</span>
+                    {hasTasks && (
+                      <span className="hall-tree-points"><ThunderboltOutlined /> {totalPoints.toLocaleString()} 功勋</span>
+                    )}
+                  </span>
+                </button>
+                {!rarityCollapsed && (
+                  categoryGroups.length === 0 ? (
+                    <div className="hall-bigtree-empty">此枝暂无悬赏</div>
+                  ) : (
+                    <div className="hall-bigtree-cats">
+                      {categoryGroups.map((cat) => {
+                        const catKey = `${branch.key}:${cat.key}`;
+                        const catCollapsed = collapsedCategories.has(catKey);
+                        return (
+                          <div
+                            key={cat.key}
+                            className={`hall-bigtree-cat${catCollapsed ? ' collapsed' : ''}`}
+                            style={{ width: BIGTREE_CAT_W }}
+                          >
+                            <button
+                              type="button"
+                              className="hall-bigtree-cat-head"
+                              aria-expanded={!catCollapsed}
+                              onClick={() => onToggleCategory(catKey)}
+                            >
+                              <span className="hall-tree-caret" aria-hidden="true"><DownOutlined /></span>
+                              <span className="hall-tree-category-glyph">{cat.label.slice(0, 1)}</span>
+                              <b>{cat.label}</b>
+                              <span className="hall-tree-category-count">{cat.tasks.length}</span>
+                            </button>
+                            {!catCollapsed && (
+                              <div className="hall-bigtree-tasks">
+                                {cat.tasks.map((task) => (
+                                  <HallTaskCard
+                                    key={task.id}
+                                    task={task}
+                                    active={detailId === task.id}
+                                    onOpen={onOpenTask}
+                                  />
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )
+                )}
+              </section>
+            );
+          })}
+        </div>
+      </div>
+      <div className="hall-canvas-hint">滚轮缩放 · 拖动平移</div>
+      <div className="hall-canvas-tools" role="group" aria-label="画布缩放">
+        <button type="button" aria-label="缩小" onClick={() => zoomBy(0.88)}>−</button>
+        <span>{Math.round(view.zoom * 100)}%</span>
+        <button type="button" aria-label="放大" onClick={() => zoomBy(1.14)}>+</button>
+        <i />
+        <button type="button" className="fit" onClick={() => fitCanvas('height')}>居中</button>
+        <button type="button" className="fit" onClick={() => fitCanvas('all')}>适应</button>
+      </div>
     </div>
   );
 }
@@ -222,6 +638,22 @@ export default function TaskHallPage() {
   const [collapsedCategories, setCollapsedCategories] = useState<Set<string>>(new Set());
   const [boardCollapsed, setBoardCollapsed] = useState(false);
   const [myCardCollapsed, setMyCardCollapsed] = useState(false);
+  const [hallView, setHallView] = useState<HallView>(() => {
+    try {
+      return localStorage.getItem(HALL_VIEW_STORAGE_KEY) === 'tree' ? 'tree' : 'columns';
+    } catch {
+      return 'columns';
+    }
+  });
+
+  const changeHallView = (view: HallView) => {
+    setHallView(view);
+    try {
+      localStorage.setItem(HALL_VIEW_STORAGE_KEY, view);
+    } catch {
+      /* ignore */
+    }
+  };
   const treeRef = useRef<HTMLDivElement | null>(null);
   const [publishForm] = Form.useForm<PublishFormValues>();
   const publishInitialValues = useMemo<PublishFormValues>(
@@ -545,8 +977,30 @@ export default function TaskHallPage() {
     });
   };
 
+  const drillBar = drilling ? (
+    <div className="hall-tree-drill">
+      <span>
+        已下钻至 <b>{activeFilterLabel}</b>
+        {activeCategoryLabel && <> · <b>{activeCategoryLabel}</b></>}
+        {keyword.trim() && <> · 关键字「<b>{keyword.trim()}</b>」</>}
+      </span>
+      <button
+        type="button"
+        onClick={() => {
+          setFilter('ALL');
+          setCategory('ALL');
+          setKeyword('');
+        }}
+      >
+        返回全部悬赏
+      </button>
+    </div>
+  ) : null;
+
+  const hallTreeFocus = hallView === 'tree' && !!data && visibleTasks.length > 0;
+
   return (
-    <div className="task-hall-page">
+    <div className={`task-hall-page${hallTreeFocus ? ' hall-tree-mode' : ''}`}>
       <section className="hall-hero">
         <div className="hall-hero-watermark" aria-hidden="true">榜</div>
         <div className="hall-hero-main">
@@ -671,6 +1125,28 @@ export default function TaskHallPage() {
           </div>
 
           <div className="hall-cards-area">
+          {data && visibleTasks.length > 0 && (
+            <div className="hall-view-bar">
+              <div className="hall-view-switch" role="group" aria-label="视图切换">
+                <button
+                  type="button"
+                  className={hallView === 'columns' ? 'active' : ''}
+                  aria-pressed={hallView === 'columns'}
+                  onClick={() => changeHallView('columns')}
+                >
+                  <ApartmentOutlined /> 六列视图
+                </button>
+                <button
+                  type="button"
+                  className={hallView === 'tree' ? 'active' : ''}
+                  aria-pressed={hallView === 'tree'}
+                  onClick={() => changeHallView('tree')}
+                >
+                  <ShareAltOutlined /> 树形视图
+                </button>
+              </div>
+            </div>
+          )}
           {loading && !data ? (
             <div className="hall-tree-skeleton glass-card">
               <Skeleton active paragraph={{ rows: 8 }} />
@@ -694,27 +1170,25 @@ export default function TaskHallPage() {
               />
             </div>
           ) : (
-            <div className={`hall-tree${drilling ? ' drilling' : ''}`} ref={treeRef}>
-              {drilling && (
-                <div className="hall-tree-drill">
-                  <span>
-                    已下钻至 <b>{activeFilterLabel}</b>
-                    {activeCategoryLabel && <> · <b>{activeCategoryLabel}</b></>}
-                    {keyword.trim() && <> · 关键字「<b>{keyword.trim()}</b>」</>}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setFilter('ALL');
-                      setCategory('ALL');
-                      setKeyword('');
-                    }}
-                  >
-                    返回全部悬赏
-                  </button>
-                </div>
-              )}
-              <div className="hall-tree-root">
+            <>
+              {hallView === 'tree' ? (
+                <>
+                  {drillBar}
+                  <HallBigTree
+                    groupedTasks={groupedTasks}
+                    totalTasks={visibleTasks.length}
+                    collapsedRarities={collapsedRarities}
+                    collapsedCategories={collapsedCategories}
+                    onToggleRarity={toggleRarity}
+                    onToggleCategory={toggleCategory}
+                    detailId={detailId}
+                    onOpenTask={setDetailId}
+                  />
+                </>
+              ) : (
+                <div className={`hall-tree${drilling ? ' drilling' : ''}`} ref={treeRef}>
+                  {drillBar}
+                  <div className="hall-tree-root">
                 <div className="hall-tree-root-node">
                   <span className="hall-tree-root-icon"><ApartmentOutlined /></span>
                   <div className="hall-tree-root-text">
@@ -784,55 +1258,12 @@ export default function TaskHallPage() {
                                     <Collapsible open={!catCollapsed} className="hall-tree-expand hall-tree-expand-tasks">
                                       <div className="hall-tree-tasks">
                                         {cat.tasks.map((task) => (
-                                            <article
-                                              key={task.id}
-                                              className={`hall-tree-task status-${task.status.toLowerCase()}${detailId === task.id ? ' active' : ''}`}
-                                              role="button"
-                                              tabIndex={0}
-                                              onClick={() => setDetailId(task.id)}
-                                              onKeyDown={(e) => {
-                                                if (e.key === 'Enter' || e.key === ' ') {
-                                                  e.preventDefault();
-                                                  setDetailId(task.id);
-                                                }
-                                              }}
-                                            >
-                                              <div className="hall-tree-task-top">
-                                                <span className={`hall-status-pill status-${task.status.toLowerCase()}`}>{task.statusLabel}</span>
-                                              </div>
-                                              <h3 className="hall-tree-task-title">{task.title}</h3>
-                                              <p className="hall-tree-task-summary">{task.summary}</p>
-                                              <div className="hall-card-issuer">
-                                                <span className="hall-card-issuer-name">
-                                                  <TeamOutlined /> {task.issuerName}
-                                                </span>
-                                                {task.issuedByMe && <span className="hall-card-issued">我发布的</span>}
-                                              </div>
-                                              <div className="hall-card-deadline">
-                                                <ClockCircleOutlined />
-                                                <span>截止 {formatDate(task.deadline)}</span>
-                                                <em className={task.remainingDays <= 2 && task.status !== 'DONE' ? 'urgent' : ''}>
-                                                  {deadlineText(task)}
-                                                </em>
-                                              </div>
-                                              <div className="hall-tree-task-foot">
-                                                <span className="hall-reward-points">
-                                                  <ThunderboltOutlined /> {task.rewardPoints}
-                                                  <small>功勋</small>
-                                                </span>
-                                                <span className="hall-card-enter">
-                                                  {cardActionText(task)}
-                                                  <ArrowRightOutlined />
-                                                </span>
-                                              </div>
-                                              {task.rewardTitle && <span className="hall-reward-title">{task.rewardTitle}</span>}
-                                              {task.status !== 'OPEN' && task.claimerName && (
-                                                <div className="hall-card-claimer">
-                                                  {task.claimedByMe ? <CheckCircleFilled /> : <UserOutlined />}
-                                                  {claimerStateText(task)}
-                                                </div>
-                                              )}
-                                            </article>
+                                          <HallTaskCard
+                                            key={task.id}
+                                            task={task}
+                                            active={detailId === task.id}
+                                            onOpen={setDetailId}
+                                          />
                                           ))}
                                         </div>
                                     </Collapsible>
@@ -847,6 +1278,8 @@ export default function TaskHallPage() {
                 })}
               </div>
             </div>
+          )}
+            </>
           )}
           </div>
         </main>
