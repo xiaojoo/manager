@@ -404,6 +404,7 @@ export interface DashboardOverviewResponse {
   completionRate: number;
   byStatus: Partial<Record<RequirementStatus, number>>;
   byPriority: Partial<Record<RequirementPriority, number>>;
+  byType: Partial<Record<string, number>>;
   throughput: DailyPoint[];
   projects: ProjectOverview[];
   workload: WorkloadItem[];

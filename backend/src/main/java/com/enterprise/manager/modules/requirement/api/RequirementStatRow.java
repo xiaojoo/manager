@@ -2,6 +2,7 @@ package com.enterprise.manager.modules.requirement.api;
 
 import com.enterprise.manager.modules.requirement.enums.RequirementPriority;
 import com.enterprise.manager.modules.requirement.enums.RequirementStatus;
+import com.enterprise.manager.modules.requirement.enums.RequirementType;
 
 import java.time.Instant;
 import java.time.LocalDate;
@@ -11,6 +12,7 @@ public record RequirementStatRow(
         Long projectId,
         RequirementStatus status,
         RequirementPriority priority,
+        RequirementType requirementType,
         Long assigneeId,
         LocalDate dueDate,
         Instant createdAt,

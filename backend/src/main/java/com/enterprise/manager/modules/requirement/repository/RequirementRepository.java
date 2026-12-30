@@ -41,7 +41,7 @@ public interface RequirementRepository extends JpaRepository<Requirement, Long>,
 
     @Query("""
             select new com.enterprise.manager.modules.requirement.api.RequirementStatRow(
-                r.projectId, r.status, r.priority, r.assigneeId, r.dueDate, r.createdAt, r.completedAt)
+                r.projectId, r.status, r.priority, r.requirementType, r.assigneeId, r.dueDate, r.createdAt, r.completedAt)
             from Requirement r
             where r.projectId in :projectIds
             """)

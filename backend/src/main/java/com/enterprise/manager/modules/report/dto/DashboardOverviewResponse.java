@@ -3,6 +3,7 @@ package com.enterprise.manager.modules.report.dto;
 import com.enterprise.manager.modules.project.enums.ProjectStatus;
 import com.enterprise.manager.modules.requirement.enums.RequirementPriority;
 import com.enterprise.manager.modules.requirement.enums.RequirementStatus;
+import com.enterprise.manager.modules.requirement.enums.RequirementType;
 
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -28,6 +29,7 @@ public record DashboardOverviewResponse(
         BigDecimal completionRate,
         Map<RequirementStatus, Long> byStatus,
         Map<RequirementPriority, Long> byPriority,
+        Map<RequirementType, Long> byType,
         List<DailyPoint> throughput,
         List<ProjectOverview> projects,
         List<WorkloadItem> workload) {

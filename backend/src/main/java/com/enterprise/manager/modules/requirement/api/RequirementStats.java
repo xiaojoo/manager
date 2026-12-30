@@ -2,6 +2,7 @@ package com.enterprise.manager.modules.requirement.api;
 
 import com.enterprise.manager.modules.requirement.enums.RequirementPriority;
 import com.enterprise.manager.modules.requirement.enums.RequirementStatus;
+import com.enterprise.manager.modules.requirement.enums.RequirementType;
 
 import java.time.LocalDate;
 import java.util.List;
@@ -18,6 +19,7 @@ public record RequirementStats(
         long overdue,
         Map<RequirementStatus, Long> byStatus,
         Map<RequirementPriority, Long> byPriority,
+        Map<RequirementType, Long> byType,
         List<DailyCount> createdSeries,
         List<DailyCount> completedSeries,
         List<ProjectStat> byProject,

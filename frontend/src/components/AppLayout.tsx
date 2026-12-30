@@ -39,6 +39,7 @@ const PAGE_META: Record<string, { title: string; sub: string }> = {
   '/task-hall': { title: '任务大厅', sub: '宗门悬赏 · 接榜历练 · 登临天骄榜' },
   '/org': { title: '成员与权限', sub: '组织目录、员工账号与外部身份映射' },
   '/audit': { title: '审计与监控', sub: '操作留痕、Outbox 事件与集成监控' },
+  '/account': { title: '账号信息', sub: '个人资料、岗位权限与关联账号' },
 };
 
 export default function AppLayout() {
@@ -108,9 +109,14 @@ export default function AppLayout() {
         />
         {!siderCollapsed ? (
           <div className="sider-foot">
-            <div style={{ fontWeight: 600, color: 'var(--ink2)' }}>
+            <button
+              type="button"
+              className="sider-account-link"
+              onClick={() => navigate('/account')}
+              aria-label="查看账号信息"
+            >
               登录账号：{me?.name ?? '—'}（{me?.employeeNo ?? '—'}）
-            </div>
+            </button>
             <div style={{ marginTop: 4 }}>
               <PlatformRoleTags roles={me?.platformRoles ?? []} />
             </div>
@@ -152,6 +158,9 @@ export default function AppLayout() {
                     <span>平台权限</span>
                     <div><PlatformRoleTags roles={me?.platformRoles ?? []} /></div>
                   </div>
+                  <Button block size="small" onClick={() => navigate('/account')}>
+                    账号信息
+                  </Button>
                   <Button danger block size="small" icon={<LogoutOutlined />} onClick={() => logout()}>
                     退出登录
                   </Button>
@@ -185,9 +194,18 @@ export default function AppLayout() {
             />
             <NotificationBell />
             <div className="user-chip">
-                <Avatar size={28} style={{ background: 'linear-gradient(135deg,#3c7bf2,#1d55c4)', fontSize: 12 }}>
-                  {(viewUser?.name ?? me?.name)?.slice(0, 1) ?? '?'}
-                </Avatar>
+                <button
+                  type="button"
+                  className="user-avatar-btn"
+                  onClick={() => navigate('/account')}
+                  aria-label="查看账号信息"
+                  data-tip="账号信息"
+                  data-tip-placement="bottom"
+                >
+                  <Avatar size={28} style={{ background: 'linear-gradient(135deg,#3c7bf2,#1d55c4)', fontSize: 12 }}>
+                    {(viewUser?.name ?? me?.name)?.slice(0, 1) ?? '?'}
+                  </Avatar>
+                </button>
                 <Select
                   variant="borderless"
                   style={{ width: 250 }}

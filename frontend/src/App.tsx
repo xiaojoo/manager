@@ -2,6 +2,7 @@ import { Button, Result, Spin } from 'antd';
 import { Navigate, Route, Routes } from 'react-router-dom';
 import { useAuth } from './auth/AuthContext';
 import AppLayout from './components/AppLayout';
+import AccountPage from './pages/AccountPage';
 import AuditPage from './pages/AuditPage';
 import OrgPage from './pages/OrgPage';
 import OverviewPage from './pages/OverviewPage';
@@ -86,6 +87,7 @@ export default function App() {
         <Route path="/task-hall" element={<TaskHallPage />} />
         <Route path="/org" element={<OrgPage />} />
         <Route path="/audit" element={<AuditPage />} />
+        <Route path="/account" element={<AccountPage />} />
         <Route path="*" element={<Navigate to="/overview" replace />} />
       </Route>
     </Routes>

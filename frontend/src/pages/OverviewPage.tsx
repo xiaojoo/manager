@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { PointerEvent as ReactPointerEvent } from 'react';
 import { Alert, Button, Empty, Segmented, Skeleton, Table, Tag } from 'antd';
 import {
   CheckCircleOutlined,
@@ -13,6 +14,9 @@ import { describeError } from '../api/http';
 import type { DashboardOverviewResponse, ProjectOverview, RequirementStatus } from '../api/types';
 import { useAuth } from '../auth/AuthContext';
 import ThroughputChart from '../components/ThroughputChart';
+import RequirementLineChart from '../components/RequirementLineChart';
+import StatusPieChart from '../components/StatusPieChart';
+import ChartTip, { placeChartTip, type ChartTipData } from '../components/ChartTip';
 import { STATUS_META, formatDate, formatDateTime } from '../ui/meta';
 
 const STATUS_COLORS: Record<RequirementStatus, string> = {
@@ -27,6 +31,24 @@ const STATUS_COLORS: Record<RequirementStatus, string> = {
   ON_HOLD: '#e07b1a',
   REWORK: '#ec5a8a',
   CANCELLED: '#9aa8b8',
+};
+
+const PRIORITY_ORDER = ['URGENT', 'HIGH', 'MEDIUM', 'LOW'] as const;
+
+const PRIORITY_META: Record<(typeof PRIORITY_ORDER)[number], { label: string; color: string }> = {
+  URGENT: { label: '紧急', color: '#d94b4b' },
+  HIGH: { label: '高', color: '#f5a13d' },
+  MEDIUM: { label: '中', color: '#2f6fed' },
+  LOW: { label: '低', color: '#9aa8b8' },
+};
+
+const TYPE_ORDER = ['FEATURE', 'ENHANCEMENT', 'DEFECT', 'RESEARCH'] as const;
+
+const TYPE_META: Record<(typeof TYPE_ORDER)[number], { label: string; color: string }> = {
+  FEATURE: { label: '功能', color: '#2f6fed' },
+  ENHANCEMENT: { label: '优化', color: '#0e7490' },
+  DEFECT: { label: '缺陷', color: '#d94b4b' },
+  RESEARCH: { label: '调研', color: '#7c3aed' },
 };
 
 const STATUS_ORDER: RequirementStatus[] = [
@@ -50,6 +72,12 @@ export default function OverviewPage() {
   const [data, setData] = useState<DashboardOverviewResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const statusCardRef = useRef<HTMLDivElement>(null);
+  const workloadCardRef = useRef<HTMLDivElement>(null);
+  const [statusHover, setStatusHover] = useState<{ key: RequirementStatus; tip: ChartTipData } | null>(null);
+  const [workloadHover, setWorkloadHover] = useState<{ key: number; tip: ChartTipData } | null>(null);
+  const [barHidden, setBarHidden] = useState({ created: false, completed: false });
+  const [lineHidden, setLineHidden] = useState({ created: false, completed: false });
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -74,8 +102,59 @@ export default function OverviewPage() {
     if (!data) return [];
     return STATUS_ORDER.map((status) => ({ status, count: data.byStatus[status] ?? 0 })).filter((item) => item.count > 0);
   }, [data]);
+  const priorityEntries = useMemo(() => {
+    if (!data) return [];
+    return PRIORITY_ORDER.map((priority) => ({
+      priority,
+      count: data.byPriority[priority] ?? 0,
+    })).filter((item) => item.count > 0);
+  }, [data]);
+  const typeEntries = useMemo(() => {
+    if (!data) return [];
+    return TYPE_ORDER.map((type) => ({
+      type,
+      count: data.byType?.[type] ?? 0,
+    })).filter((item) => item.count > 0);
+  }, [data]);
   const maxStatusCount = Math.max(1, ...statusEntries.map((s) => s.count));
   const maxWorkload = Math.max(1, ...(data?.workload.map((w) => w.activeCount) ?? [0]));
+  const totalStatusCount = Math.max(1, data?.total ?? 1);
+  const totalWorkload = Math.max(1, data?.workload.reduce((sum, w) => sum + w.activeCount, 0) ?? 1);
+
+  const showStatusTip = (status: RequirementStatus, count: number, event: ReactPointerEvent<HTMLDivElement>) => {
+    const pos = placeChartTip(statusCardRef.current, event.clientX, event.clientY);
+    if (!pos) return;
+    setStatusHover({
+      key: status,
+      tip: {
+        ...pos,
+        title: STATUS_META[status].label,
+        rows: [
+          { color: STATUS_COLORS[status], label: '需求数', value: `${count} 条` },
+          { label: '占比', value: `${Math.round((count / totalStatusCount) * 100)}%` },
+        ],
+      },
+    });
+  };
+
+  const showWorkloadTip = (
+    item: DashboardOverviewResponse['workload'][number],
+    event: ReactPointerEvent<HTMLDivElement>,
+  ) => {
+    const pos = placeChartTip(workloadCardRef.current, event.clientX, event.clientY);
+    if (!pos) return;
+    setWorkloadHover({
+      key: item.employeeId,
+      tip: {
+        ...pos,
+        title: `${item.name} · ${item.title ?? item.employeeNo}`,
+        rows: [
+          { color: '#2f6fed', label: '进行中', value: `${item.activeCount} 个` },
+          { label: '占 Top 合计', value: `${Math.round((item.activeCount / totalWorkload) * 100)}%` },
+        ],
+      },
+    });
+  };
 
   if (error) {
     return (
@@ -161,7 +240,7 @@ export default function OverviewPage() {
             />
           </div>
 
-          <div className="two-col">
+          <div className="two-col-even chart-row">
             <div className="glass-card">
               <div className="card-head">
                 <div>
@@ -171,24 +250,70 @@ export default function OverviewPage() {
                   </div>
                 </div>
                 <div className="chart-legend">
-                  <span>
+                  <button
+                    type="button"
+                    className={`chart-legend-item${barHidden.created ? ' off' : ''}`}
+                    onClick={() => setBarHidden((prev) => ({ ...prev, created: !prev.created }))}
+                    aria-pressed={!barHidden.created}
+                  >
                     <i className="legend-dot" style={{ background: '#2f6fed' }} />
                     新增
-                  </span>
-                  <span>
+                  </button>
+                  <button
+                    type="button"
+                    className={`chart-legend-item${barHidden.completed ? ' off' : ''}`}
+                    onClick={() => setBarHidden((prev) => ({ ...prev, completed: !prev.completed }))}
+                    aria-pressed={!barHidden.completed}
+                  >
                     <i className="legend-dot" style={{ background: '#22c07a' }} />
                     完成
-                  </span>
+                  </button>
                 </div>
               </div>
               {data.throughput.length === 0 ? (
                 <Empty description="暂无趋势数据" />
               ) : (
-                <ThroughputChart data={data.throughput} />
+                <ThroughputChart data={data.throughput} hidden={barHidden} />
               )}
             </div>
 
             <div className="glass-card">
+              <div className="card-head">
+                <div>
+                  <div className="card-title">需求累计吞吐</div>
+                  <div className="card-sub">近 {data.days} 天累计新增与累计完成走势</div>
+                </div>
+                <div className="chart-legend">
+                  <button
+                    type="button"
+                    className={`chart-legend-item${lineHidden.created ? ' off' : ''}`}
+                    onClick={() => setLineHidden((prev) => ({ ...prev, created: !prev.created }))}
+                    aria-pressed={!lineHidden.created}
+                  >
+                    <i className="legend-dot" style={{ background: '#2f6fed' }} />
+                    累计新增
+                  </button>
+                  <button
+                    type="button"
+                    className={`chart-legend-item${lineHidden.completed ? ' off' : ''}`}
+                    onClick={() => setLineHidden((prev) => ({ ...prev, completed: !prev.completed }))}
+                    aria-pressed={!lineHidden.completed}
+                  >
+                    <i className="legend-dot" style={{ background: '#22c07a' }} />
+                    累计完成
+                  </button>
+                </div>
+              </div>
+              {data.throughput.length === 0 ? (
+                <Empty description="暂无趋势数据" />
+              ) : (
+                <RequirementLineChart data={data.throughput} hidden={lineHidden} />
+              )}
+            </div>
+          </div>
+
+          <div className="overview-status-row">
+            <div className="glass-card status-main" ref={statusCardRef} onPointerLeave={() => setStatusHover(null)}>
               <div className="card-head">
                 <div>
                   <div className="card-title">状态分布</div>
@@ -199,7 +324,14 @@ export default function OverviewPage() {
                 <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无需求" />
               ) : (
                 statusEntries.map(({ status, count }) => (
-                  <div className="status-bar-row" key={status}>
+                  <div
+                    className={`status-bar-row${
+                      statusHover ? (statusHover.key === status ? ' active' : ' dimmed') : ''
+                    }`}
+                    key={status}
+                    onPointerEnter={(event) => showStatusTip(status, count, event)}
+                    onPointerMove={(event) => showStatusTip(status, count, event)}
+                  >
                     <span className="label">{STATUS_META[status].label}</span>
                     <span className="bar">
                       <i
@@ -226,15 +358,105 @@ export default function OverviewPage() {
                   return (
                     <Tag color={color} key={priority} style={{ fontSize: 12, padding: '2px 10px', marginInlineEnd: 0 }}>
                       {label}优先级 · {count}
-                    </Tag>
-                  );
-                })}
+                  </Tag>
+                );
+              })}
+              </div>
+              <ChartTip tip={statusHover?.tip ?? null} />
+            </div>
+
+            <div className="status-side">
+              <div className="glass-card">
+                <div className="card-head">
+                  <div>
+                    <div className="card-title">需求类型分布</div>
+                    <div className="card-sub">按类型（左）与优先级（右）拆分</div>
+                  </div>
+                </div>
+                <div className="pie-duo">
+                  <div className="pie-duo-main">
+                    <StatusPieChart
+                      total={data.total}
+                      slices={typeEntries.map(({ type, count }) => ({
+                        key: type,
+                        label: TYPE_META[type].label,
+                        color: TYPE_META[type].color,
+                        count,
+                      }))}
+                    />
+                  </div>
+                  <div className="pie-duo-side">
+                    <StatusPieChart
+                      total={data.total}
+                      slices={priorityEntries.map(({ priority, count }) => ({
+                        key: priority,
+                        label: PRIORITY_META[priority].label,
+                        color: PRIORITY_META[priority].color,
+                        count,
+                      }))}
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <div
+                className="glass-card workload-card"
+                ref={workloadCardRef}
+                onPointerLeave={() => setWorkloadHover(null)}
+              >
+                <div className="card-head">
+                  <div>
+                    <div className="card-title">成员负载</div>
+                    <div className="card-sub">当前名下未完成需求数量 Top</div>
+                  </div>
+                </div>
+                {data.workload.length === 0 ? (
+                  <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无进行中的需求" />
+                ) : (
+                  <div className="stack" style={{ gap: 12 }}>
+                    {data.workload.map((item) => (
+                      <div
+                        key={item.employeeId}
+                        className={`workload-item${
+                          workloadHover ? (workloadHover.key === item.employeeId ? ' active' : ' dimmed') : ''
+                        }`}
+                        onPointerEnter={(event) => showWorkloadTip(item, event)}
+                        onPointerMove={(event) => showWorkloadTip(item, event)}
+                      >
+                        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12.5, marginBottom: 4 }}>
+                          <span>
+                            {me?.employeeId === item.employeeId || me?.platformRoles.length ? (
+                              <Link to={`/topology?employeeId=${item.employeeId}`} data-tip="查看员工工作流拓扑">
+                                <strong>{item.name}</strong>
+                              </Link>
+                            ) : <strong>{item.name}</strong>}
+                            <span className="muted" style={{ marginLeft: 8 }}>
+                              {item.title ?? item.employeeNo}
+                            </span>
+                          </span>
+                          <span style={{ fontWeight: 600 }}>{item.activeCount} 个进行中</span>
+                        </div>
+                        <div style={{ height: 8, background: 'var(--track)', borderRadius: 99, overflow: 'hidden' }}>
+                          <div
+                            className="workload-bar-fill"
+                            style={{
+                              width: `${Math.max(8, Math.round((item.activeCount / maxWorkload) * 100))}%`,
+                              height: '100%',
+                              borderRadius: 99,
+                              background: 'linear-gradient(90deg,#4a86f5,#1d55c4)',
+                            }}
+                          />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+                <ChartTip tip={workloadHover?.tip ?? null} />
               </div>
             </div>
           </div>
 
-          <div className="two-col-even">
-            <div className="glass-card">
+          <div className="glass-card">
               <div className="card-head">
                 <div>
                   <div className="card-title">项目概览</div>
@@ -279,48 +501,6 @@ export default function OverviewPage() {
               />
             </div>
 
-            <div className="glass-card">
-              <div className="card-head">
-                <div>
-                  <div className="card-title">成员负载</div>
-                  <div className="card-sub">当前名下未完成需求数量 Top</div>
-                </div>
-              </div>
-              {data.workload.length === 0 ? (
-                <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无进行中的需求" />
-              ) : (
-                <div className="stack" style={{ gap: 12 }}>
-                  {data.workload.map((item) => (
-                    <div key={item.employeeId}>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12.5, marginBottom: 4 }}>
-                        <span>
-                          {me?.employeeId === item.employeeId || me?.platformRoles.length ? (
-                            <Link to={`/topology?employeeId=${item.employeeId}`} data-tip="查看员工工作流拓扑">
-                              <strong>{item.name}</strong>
-                            </Link>
-                          ) : <strong>{item.name}</strong>}
-                          <span className="muted" style={{ marginLeft: 8 }}>
-                            {item.title ?? item.employeeNo}
-                          </span>
-                        </span>
-                        <span style={{ fontWeight: 600 }}>{item.activeCount} 个进行中</span>
-                      </div>
-                      <div style={{ height: 8, background: 'var(--track)', borderRadius: 99, overflow: 'hidden' }}>
-                        <div
-                          style={{
-                            width: `${Math.max(8, Math.round((item.activeCount / maxWorkload) * 100))}%`,
-                            height: '100%',
-                            borderRadius: 99,
-                            background: 'linear-gradient(90deg,#4a86f5,#1d55c4)',
-                          }}
-                        />
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          </div>
         </>
       ) : null}
     </div>

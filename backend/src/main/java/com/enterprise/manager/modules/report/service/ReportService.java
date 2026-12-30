@@ -87,6 +87,6 @@ public class ReportService {
         return new DashboardOverviewResponse(
                 Instant.now(), stats.days(), stats.from(), stats.to(), visibleProjectIds.size(),
                 stats.total(), stats.open(), done, stats.completedInPeriod(), stats.overdue(), completionRate,
-                stats.byStatus(), stats.byPriority(), throughput, projects, workload);
+                stats.byStatus(), stats.byPriority(), stats.byType(), throughput, projects, workload);
     }
 }

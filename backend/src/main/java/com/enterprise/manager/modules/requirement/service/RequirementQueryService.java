@@ -8,6 +8,7 @@ import com.enterprise.manager.modules.requirement.api.RequirementStats;
 import com.enterprise.manager.modules.requirement.entity.Requirement;
 import com.enterprise.manager.modules.requirement.enums.RequirementPriority;
 import com.enterprise.manager.modules.requirement.enums.RequirementStatus;
+import com.enterprise.manager.modules.requirement.enums.RequirementType;
 import com.enterprise.manager.modules.requirement.repository.RequirementRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -87,6 +88,10 @@ public class RequirementQueryService implements RequirementQueryApi {
         for (RequirementPriority p : RequirementPriority.values()) {
             byPriority.put(p, 0L);
         }
+        Map<RequirementType, Long> byType = new EnumMap<>(RequirementType.class);
+        for (RequirementType t : RequirementType.values()) {
+            byType.put(t, 0L);
+        }
         Map<LocalDate, Long> createdByDay = new HashMap<>();
         Map<LocalDate, Long> completedByDay = new HashMap<>();
         Map<Long, long[]> projectAgg = new LinkedHashMap<>();
@@ -107,6 +112,7 @@ public class RequirementQueryService implements RequirementQueryApi {
                 RequirementStatus status = row.status();
                 byStatus.merge(status, 1L, Long::sum);
                 byPriority.merge(row.priority(), 1L, Long::sum);
+                byType.merge(row.requirementType(), 1L, Long::sum);
 
                 boolean active = !status.isTerminal();
                 boolean isOverdue = active && row.dueDate() != null && row.dueDate().isBefore(today);
@@ -176,7 +182,7 @@ public class RequirementQueryService implements RequirementQueryApi {
                 .toList();
 
         return new RequirementStats(safeDays, from, today, total, open, completedInPeriod, overdue,
-                byStatus, byPriority, createdSeries, completedSeries, byProject, workload);
+                byStatus, byPriority, byType, createdSeries, completedSeries, byProject, workload);
     }
 
     private RequirementRef toRef(Requirement r) {
